@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <netdb.h>
+#include <string.h>
 #include <sys/socket.h>
 #include <commons/log.h>
 #include <commons/config.h>
@@ -64,6 +65,24 @@ int main(int argc, char* argv[]) {
     log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %s - "
                      "Id asignado: %s. Nivel multiprocesamiento %s", archivo_query, prioridad, "0",
                      "inserte la cantidad de workers");
+
+    // Probamos mandar el archivo de query y el contenido a Query Control
+    char* contenido_query = "SELECT * FROM tabla WHERE campo = 'valor';"; // Simulamos el contenido
+    char mensaje_envio[512];
+    snprintf(mensaje_envio, sizeof(mensaje_envio), "{\"archivo\":\"%s\", \"contenido\":\"%s\"}",
+             archivo_query, contenido_query);
+    send(cliente_fd, mensaje_envio, strlen(mensaje_envio), 0);
+
+    // Log de test
+    log_debug(logger, "## Enviando al Query Control el archivo %s con contenido: %s", archivo_query,
+             contenido_query);
+
+
+    // Probamos mandar el "END" para que finalice
+    const char* mensaje_end = "END";
+    send(cliente_fd, mensaje_end, strlen(mensaje_end), 0);
+    log_debug(logger, "## Enviando al Query Control el mensaje de finalización: %s", mensaje_end);
+
 
     // Cerrar
     close(cliente_fd);

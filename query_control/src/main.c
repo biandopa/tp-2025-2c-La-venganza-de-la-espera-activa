@@ -62,6 +62,7 @@ int main(int argc, char* argv[]) {
     }
     freeaddrinfo(server_info);
 
+    // Log obligatorio
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
     // Enviar mensaje
@@ -69,7 +70,41 @@ int main(int argc, char* argv[]) {
     snprintf(mensaje, sizeof(mensaje), "{archivo_query:%s, prioridad: %d}", archivo_query, prioridad);
     send(master_fd, mensaje, strlen(mensaje), 0);
 
+    // Log obligatorio
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
+
+    // Después de enviar el mensaje al Master
+
+    char buffer[512];
+    ssize_t bytes_recibidos;
+
+    while ((bytes_recibidos = recv(master_fd, buffer, sizeof(buffer) - 1, 0)) > 0) {
+        buffer[bytes_recibidos] = '\0';
+        log_debug(logger, "Mensaje recibido del Master: %s", buffer);
+
+        // Si el mensaje indica finalización, salir del bucle
+        if (strstr(buffer, "END") != NULL) {
+            // Log obligatorio
+            // TODO: Ver qué es el motivo ???
+            log_info(logger, "## Query Finalizada - %s", buffer);
+            break;
+        }
+
+        char archivo_recibido[128];
+        char contenido[512];
+        sscanf(buffer, "{\"archivo\":\"%127[^\"]\", \"contenido\":\"%511[^\"]\"}", archivo_recibido, contenido);
+
+        // Log obligatorio
+        log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", archivo_recibido, contenido);
+    }
+
+    if (bytes_recibidos == 0) {
+        log_info(logger, "El Master cerró la conexión.");
+    } else if (bytes_recibidos < 0) {
+        log_error(logger, "Error al recibir datos del Master.");
+    }
+
+
 
     // Cerrar
     close(master_fd);
