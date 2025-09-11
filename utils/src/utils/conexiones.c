@@ -1,0 +1,126 @@
+#include "conexiones.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+#include <netdb.h>
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <arpa/inet.h>
+
+int crear_servidor(int puerto, int backlog, t_log* logger) {
+    // Crear socket
+    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+    if (server_fd == -1) {
+        log_error(logger, "Error al crear el socket servidor");
+        return -1;
+    }
+
+    // Configurar dirección del servidor
+    struct sockaddr_in server_addr;
+    server_addr.sin_family = AF_INET;
+    server_addr.sin_addr.s_addr = INADDR_ANY;
+    server_addr.sin_port = htons(puerto);
+
+    // Bindear socket
+    if (bind(server_fd, (struct sockaddr*)&server_addr, sizeof(server_addr)) == -1) {
+        log_error(logger, "No se pudo bindear el socket en el puerto %d", puerto);
+        close(server_fd);
+        return -1;
+    }
+
+    // Poner en modo listen
+    if (listen(server_fd, backlog) == -1) {
+        log_error(logger, "Error al poner el socket en modo listen");
+        close(server_fd);
+        return -1;
+    }
+
+    log_info(logger, "Servidor creado exitosamente en puerto %d", puerto);
+    return server_fd;
+}
+
+int aceptar_conexion(int server_fd, t_log* logger) {
+    struct sockaddr_in cliente_addr;
+    socklen_t addr_size = sizeof(cliente_addr);
+    
+    int cliente_fd = accept(server_fd, (struct sockaddr*)&cliente_addr, &addr_size);
+    if (cliente_fd == -1) {
+        log_error(logger, "Error al aceptar conexión entrante");
+        return -1;
+    }
+
+    char* ip_cliente = inet_ntoa(cliente_addr.sin_addr);
+    log_debug(logger, "Cliente conectado desde IP: %s", ip_cliente);
+    
+    return cliente_fd;
+}
+
+int conectar_a_servidor(char* ip, char* puerto, t_log* logger) {
+    struct addrinfo hints = {0}, *server_info;
+    hints.ai_family = AF_UNSPEC;
+    hints.ai_socktype = SOCK_STREAM;
+
+    // Obtener información del servidor
+    if (getaddrinfo(ip, puerto, &hints, &server_info) != 0) {
+        log_error(logger, "Error al obtener información del servidor (getaddrinfo) - IP: %s, Puerto: %s", ip, puerto);
+        return -1;
+    }
+
+    // Crear socket cliente
+    int cliente_fd = socket(server_info->ai_family, server_info->ai_socktype, server_info->ai_protocol);
+    if (cliente_fd == -1) {
+        log_error(logger, "Error al crear socket cliente");
+        freeaddrinfo(server_info);
+        return -1;
+    }
+
+    // Conectar al servidor
+    if (connect(cliente_fd, server_info->ai_addr, server_info->ai_addrlen) != 0) {
+        log_error(logger, "Error al conectar con el servidor - IP: %s, Puerto: %s", ip, puerto);
+        freeaddrinfo(server_info);
+        close(cliente_fd);
+        return -1;
+    }
+
+    freeaddrinfo(server_info);
+    log_debug(logger, "Conexión exitosa al servidor - IP: %s, Puerto: %s", ip, puerto);
+    
+    return cliente_fd;
+}
+
+ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger) {
+    ssize_t bytes_enviados = send(socket_fd, mensaje, strlen(mensaje), 0);
+    
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar mensaje");
+        return -1;
+    }
+    
+    log_debug(logger, "Mensaje enviado (%zd bytes): %s", bytes_enviados, mensaje);
+    return bytes_enviados;
+}
+
+ssize_t recibir_mensaje(int socket_fd, char* buffer, size_t tam_buffer, t_log* logger) {
+    ssize_t bytes_recibidos = recv(socket_fd, buffer, tam_buffer - 1, 0);
+    
+    if (bytes_recibidos == -1) {
+        log_error(logger, "Error al recibir mensaje");
+        return -1;
+    } else if (bytes_recibidos == 0) {
+        log_debug(logger, "La conexión fue cerrada por el otro extremo");
+        return 0;
+    }
+    
+    buffer[bytes_recibidos] = '\0';  // Null-terminate string
+    log_debug(logger, "Mensaje recibido (%zd bytes): %s", bytes_recibidos, buffer);
+    
+    return bytes_recibidos;
+}
+
+void cerrar_socket(int socket_fd, t_log* logger) {
+    if (socket_fd != -1) {
+        close(socket_fd);
+        log_debug(logger, "Socket cerrado correctamente");
+    }
+}

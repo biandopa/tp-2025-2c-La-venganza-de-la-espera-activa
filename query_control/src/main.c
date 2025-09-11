@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <commons/log.h>
 #include <commons/config.h>
+#include <utils/conexiones.h>
 
 // argc -> Argument Count
 // argv -> Argument Vector (Array de Strings)
@@ -44,26 +45,12 @@ int main(int argc, char* argv[]) {
         log_level_from_string(log_level));
 
     // Conectar a Master
-    struct addrinfo hints = {0}, *server_info;
-    hints.ai_family = AF_UNSPEC;
-    hints.ai_socktype = SOCK_STREAM;
-    if (getaddrinfo(ip_master, puerto_master, &hints, &server_info) != 0) {
-        log_error(logger, "Error al obtener información del master (getaddrinfo)");
+    const int master_fd = conectar_a_servidor(ip_master, puerto_master, logger);
+    if (master_fd == -1) {
         config_destroy(config);
         log_destroy(logger);
         return EXIT_FAILURE;
     }
-
-    const int master_fd = socket(server_info->ai_family, server_info->ai_socktype, server_info->ai_protocol);
-    if (connect(master_fd, server_info->ai_addr, server_info->ai_addrlen) != 0) {
-        log_error(logger, "Error al conectar con el master");
-        freeaddrinfo(server_info);
-        close(master_fd);
-        config_destroy(config);
-        log_destroy(logger);
-        return EXIT_FAILURE;
-    }
-    freeaddrinfo(server_info);
 
     // Log obligatorio
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
@@ -71,7 +58,7 @@ int main(int argc, char* argv[]) {
     // Enviar mensaje
     char mensaje[256];
     snprintf(mensaje, sizeof(mensaje), "{archivo_query:%s, prioridad: %d}", archivo_query, prioridad);
-    send(master_fd, mensaje, strlen(mensaje), 0);
+    enviar_mensaje(master_fd, mensaje, logger);
 
     // Log obligatorio
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
@@ -81,8 +68,7 @@ int main(int argc, char* argv[]) {
     char buffer[512];
     ssize_t bytes_recibidos;
 
-    while ((bytes_recibidos = recv(master_fd, buffer, sizeof(buffer) - 1, 0)) > 0) {
-        buffer[bytes_recibidos] = '\0';
+    while ((bytes_recibidos = recibir_mensaje(master_fd, buffer, sizeof(buffer), logger)) > 0) {
         log_debug(logger, "Mensaje recibido del Master: %s", buffer);
 
         // Si el mensaje indica finalización, salir del bucle
@@ -110,7 +96,7 @@ int main(int argc, char* argv[]) {
 
 
     // Cerrar
-    close(master_fd);
+    cerrar_socket(master_fd, logger);
     config_destroy(config);
     log_destroy(logger);
 
