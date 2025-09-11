@@ -17,14 +17,11 @@ int main(int argc, char* argv[]) {
     }
 
     // Leer config
-    /*archivo_config = argv[1];
-    if archivo_config == NULL {
-        printf("No se pudo leer el archivo de configuración. Saliendo del programa.");
-        return EXIT_FAILURE;
-    }*/
+    char config_file[256];
+    snprintf(config_file, sizeof(config_file), "configs/%s", argv[1]);
 
-    t_config* config = config_create(argv[1]);
-    int puerto_escucha = config_get_int_value(config, "PUERTO");
+    t_config* config = config_create(config_file);
+    const int puerto_escucha = config_get_int_value(config, "PUERTO");
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
 
     // Logger

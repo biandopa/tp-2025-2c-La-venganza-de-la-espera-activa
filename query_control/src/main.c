@@ -31,7 +31,10 @@ int main(int argc, char* argv[]) {
     }
 
     // Leer config
-    t_config* config = config_create(argv[1]);
+    char config_file[256];
+    snprintf(config_file, sizeof(config_file), "configs/%s", argv[1]);
+
+    t_config* config = config_create(config_file);
     char* ip_master = config_get_string_value(config, "IP_MASTER");
     char* puerto_master = config_get_string_value(config, "PUERTO_MASTER");
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
