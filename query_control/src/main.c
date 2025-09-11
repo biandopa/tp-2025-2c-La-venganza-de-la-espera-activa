@@ -16,7 +16,19 @@ int main(int argc, char* argv[]) {
     }
 
     char* archivo_query = argv[2];
-    char* prioridad = argv[3];
+    const char* prioridad_str = argv[3];
+    char* endptr;
+    // Convertir prioridad a entero y validar. El segundo argumento guarda los errores por caracteres inválidos
+    const int prioridad = (int)strtol(prioridad_str, &endptr, 10);
+    if (*endptr != '\0') {
+        printf("La prioridad debe ser un número entero válido.\n");
+        return EXIT_FAILURE;
+    }
+
+    if (prioridad < 0) {
+        printf("La prioridad debe ser un número entero mayor o igual a 0.\n");
+        return EXIT_FAILURE;
+    }
 
     // Leer config
     t_config* config = config_create(argv[1]);
@@ -54,10 +66,10 @@ int main(int argc, char* argv[]) {
 
     // Enviar mensaje
     char mensaje[256];
-    snprintf(mensaje, sizeof(mensaje), "{archivo_query:%s, prioridad: %s}", archivo_query, prioridad);
+    snprintf(mensaje, sizeof(mensaje), "{archivo_query:%s, prioridad: %d}", archivo_query, prioridad);
     send(master_fd, mensaje, strlen(mensaje), 0);
 
-    log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %s", archivo_query, prioridad);
+    log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
 
     // Cerrar
     close(master_fd);
