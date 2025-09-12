@@ -44,7 +44,7 @@ int main(int argc, char* argv[]) {
 
     // Recibir mensaje
     char buffer[MAX_BUFFER];
-    const ssize_t bytes = recibir_mensaje(cliente_fd, buffer, sizeof(buffer), logger);
+    recibir_mensaje(cliente_fd, buffer, sizeof(buffer), logger);
     char archivo_query[128];
     char prioridad[64];
     sscanf(buffer, "{archivo_query:%127[^,], prioridad: %63[^}]}", archivo_query, prioridad);
