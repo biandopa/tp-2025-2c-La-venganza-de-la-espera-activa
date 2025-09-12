@@ -1,8 +1,6 @@
 #ifndef CONEXIONES_H_
 #define CONEXIONES_H_
 
-#include <sys/socket.h>
-#include <netdb.h>
 #include <commons/log.h>
 
 /**

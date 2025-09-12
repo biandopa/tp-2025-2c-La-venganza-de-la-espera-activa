@@ -1,11 +1,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <netdb.h>
-#include <string.h>
-#include <sys/socket.h>
-#include <commons/log.h>
 #include <commons/config.h>
+#include <commons/log.h>
 #include <utils/conexiones.h>
 
 #define BACKLOG 10
@@ -46,14 +43,14 @@ int main(int argc, char* argv[]) {
     // Recibir mensaje
     char buffer[MAX_BUFFER];
     recibir_mensaje(cliente_fd, buffer, sizeof(buffer), logger);
-    int worker_id;
+    char worker_id[10];
     int worker_activos = 0;
-    sscanf(buffer, "{worker_id:}", worker_id);
+    sscanf(buffer, "{worker_id:%9[^}]}", worker_id);
 
     worker_activos++;
 
     // Log obligatorio
-    log_info(logger, "##Se conecta el Worker  %d <WORKER_ID> - Cantidad de Workers:  %d<CANTIDAD>",worker_id, worker_activos );
+    log_info(logger, "##Se conecta el Worker  %s - Cantidad de Workers:  %d",worker_id, worker_activos );
 
 
     // Probamos mandar el "END" para que finalice

@@ -1,9 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <netdb.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/conexiones.h>
@@ -22,10 +20,10 @@ int main(int argc, char* argv[]) {
 
     t_config* config = config_create(config_file);
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
-    const char* ip_master = config_get_string_value(config, "IP_MASTER");
-    const char* puerto_master = config_get_string_value(config, "PUERTO_MASTER");
-    const char* ip_storage = config_get_string_value(config, "IP_STORAGE");
-    const char* puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
+    char* ip_master = config_get_string_value(config, "IP_MASTER");
+    char* puerto_master = config_get_string_value(config, "PUERTO_MASTER");
+    char* ip_storage = config_get_string_value(config, "IP_STORAGE");
+    char* puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
 
     // Logger
     t_log* logger = log_create("worker.log", "WORKER", 1, log_level_from_string(log_level));
@@ -48,7 +46,7 @@ int main(int argc, char* argv[]) {
 
     // Enviar mensaje
     char mensaje[256];
-    snprintf(mensaje, sizeof(mensaje), "{worker_id:%d}", worker_id);
+    snprintf(mensaje, sizeof(mensaje), "{worker_id:%s}", worker_id);
     enviar_mensaje(storage_fd, mensaje, logger);
 
     // VER!!!
@@ -82,10 +80,6 @@ int main(int argc, char* argv[]) {
     }
 
 
-    // Cerrar
-    cerrar_socket(storage_fd, logger);
-
-
     //HACER CONEXION A MASTER CUANDO RECIBA 
     //CONFIRMACION DE STORAGE
 
@@ -99,7 +93,7 @@ int main(int argc, char* argv[]) {
 
     // Enviar mensaje
     char mensajeMaster[256];
-    snprintf(mensajeMaster, sizeof(mensajeMaster), "{worker_id: %d}", worker_id);
+    snprintf(mensajeMaster, sizeof(mensajeMaster), "{worker_id: %s}", worker_id);
     enviar_mensaje(master_fd, mensajeMaster, logger);
 
     // Después de enviar el mensaje al Master VER!!!
@@ -134,6 +128,8 @@ int main(int argc, char* argv[]) {
 
 
 
+    // Cerrar Socket de Storage
+    cerrar_socket(storage_fd, logger);
     // Cerrar Socket de master
     cerrar_socket(master_fd, logger);
     // Cerrar General

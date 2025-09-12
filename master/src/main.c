@@ -1,9 +1,6 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <netdb.h>
-#include <string.h>
-#include <sys/socket.h>
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/conexiones.h>
