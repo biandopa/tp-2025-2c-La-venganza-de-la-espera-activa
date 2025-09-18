@@ -1,14 +1,15 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include <commons/log.h>
 #include <commons/config.h>
+#include <commons/log.h>
 #include <utils/conexiones.h>
+#include "../include/estados.h"
 
 #define BACKLOG 10
 #define MAX_BUFFER 1024
 
-int main(int argc, char* argv[]) {
+int main(const int argc, char* argv[]) {
     if (argc < 1) {
         printf("Falta el argumento!! Este es: [archivo_config]");
         return EXIT_FAILURE;
@@ -46,11 +47,38 @@ int main(int argc, char* argv[]) {
     char prioridad[64];
     sscanf(buffer, "{archivo_query:%127[^,], prioridad: %63[^}]}", archivo_query, prioridad);
 
-    // TODO: Poner bien el tema del ID y el nivel de multiprocesamiento
-    // Log obligatorio
+    // Crear query y asignar estado READY
+    t_query* nueva_query = crear_query(archivo_query, prioridad);
+    if (nueva_query == NULL) {
+        log_error(logger, "Error al crear la query");
+        cerrar_socket(cliente_fd, logger);
+        cerrar_socket(server_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+
+    // TODO: Implementar conteo de workers conectados para nivel de multiprocesamiento
+    int num_workers = 1; // Placeholder - implementar detección real de workers
+    
+    // Log obligatorio - Query en estado READY
     log_info(logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %s - "
-                     "Id asignado: %s. Nivel multiprocesamiento %s", archivo_query, prioridad, "0",
-                     "inserte la cantidad de workers");
+                     "Id asignado: %d. Nivel multiprocesamiento %d", archivo_query, prioridad, nueva_query->id, num_workers);
+    
+    log_debug(logger, "## Query ID %d en estado %s, esperando asignación de Worker", 
+             nueva_query->id, obtener_estado_query(nueva_query));
+
+    // TODO: Implementar algoritmo de planificación para seleccionar worker
+    // Por ahora simulamos la asignación al worker 1
+    int worker_seleccionado = 1;
+    
+    // Asignar worker y cambiar estado a EXEC
+    if (asignar_worker_a_query(nueva_query, worker_seleccionado, logger) == 0) {
+        log_debug(logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d", 
+                 nueva_query->id, worker_seleccionado);
+    } else {
+        log_error(logger, "Error al asignar worker a la query ID %d", nueva_query->id);
+    }
 
     // Probamos mandar el archivo de query y el contenido a Query Control
     char* contenido_query = "SELECT * FROM tabla WHERE campo = 'valor';"; // Simulamos el contenido
@@ -73,6 +101,10 @@ int main(int argc, char* argv[]) {
     // Cerrar
     cerrar_socket(cliente_fd, logger);
     cerrar_socket(server_fd, logger);
+    
+    // Liberar memoria de la query
+    destruir_query(nueva_query);
+    
     config_destroy(config);
     log_destroy(logger);
 
