@@ -26,7 +26,7 @@ typedef struct {
  * @param prioridad Prioridad de la query
  * @return Puntero a la nueva query creada
  */
-t_query* crear_query(char* archivo_query, char* prioridad);
+t_query* crear_query(const char* archivo_query, const char* prioridad);
 
 /**
  * @brief Cambia el estado de una query

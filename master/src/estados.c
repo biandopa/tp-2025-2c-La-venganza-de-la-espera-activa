@@ -1,10 +1,10 @@
 #include "../include/estados.h"
-#include <utils/id_manager.h>
+#include "../../utils/src/utils/id_manager.h"
 
 // Array de estados válidos
 const char *ESTADOS[] = { ESTADO_READY, ESTADO_EXEC, ESTADO_EXIT };
 
-t_query* crear_query(char* archivo_query, char* prioridad) {
+t_query* crear_query(const char* archivo_query, const char* prioridad) {
     t_query* nueva_query = malloc(sizeof(t_query));
     if (nueva_query == NULL) {
         return NULL;
