@@ -10,8 +10,8 @@
 #define MAX_BUFFER 1024
 
 int main(const int argc, char* argv[]) {
-    if (argc < 1) {
-        printf("Falta el argumento!! Este es: [archivo_config]");
+    if (argc < 2) {
+        printf("Falta el argumento!! Este es: [archivo_config]\n");
         return EXIT_FAILURE;
     }
 
@@ -20,11 +20,21 @@ int main(const int argc, char* argv[]) {
     snprintf(config_file, sizeof(config_file), "configs/%s", argv[1]);
 
     t_config* config = config_create(config_file);
+    if (config == NULL) {
+        printf("Error al leer archivo de configuración: %s\n", config_file);
+        return EXIT_FAILURE;
+    }
+    
     const int puerto_escucha = config_get_int_value(config, "PUERTO");
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
 
     // Logger
     t_log* logger = log_create("master.log", "MASTER", 1, log_level_from_string(log_level));
+    if (logger == NULL) {
+        printf("Error al crear el logger\n");
+        config_destroy(config);
+        return EXIT_FAILURE;
+    }
 
     // Socket servidor
     const int server_fd = crear_servidor(puerto_escucha, BACKLOG, logger);
