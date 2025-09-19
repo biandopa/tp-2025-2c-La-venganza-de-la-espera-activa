@@ -5,11 +5,16 @@
 #include <commons/log.h>
 #include <utils/conexiones.h>
 #include "../include/estados.h"
+#include "../include/planificador.h"
+#include <pthread.h>
+#include "../include/aging.h" 
 
 #define BACKLOG 10
 #define MAX_BUFFER 1024
 
+
 int main(const int argc, char* argv[]) {
+
     if (argc < 1) {
         printf("Falta el argumento!! Este es: [archivo_config]");
         return EXIT_FAILURE;
@@ -17,11 +22,15 @@ int main(const int argc, char* argv[]) {
 
     // Leer config
     char config_file[256];
+    // Variable global para el algoritmo de planificación
+    char algoritmo[32];
     snprintf(config_file, sizeof(config_file), "configs/%s", argv[1]);
 
     t_config* config = config_create(config_file);
     const int puerto_escucha = config_get_int_value(config, "PUERTO");
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
+    int tiempo_aging = config_get_int_value(config, "TIEMPO_AGING");
+    strcpy(algoritmo, config_get_string_value(config, "ALGORITMO_PLANIFICACION"));
 
     // Logger
     t_log* logger = log_create("master.log", "MASTER", 1, log_level_from_string(log_level));
@@ -36,6 +45,24 @@ int main(const int argc, char* argv[]) {
     
     // Log obligatorio
     log_info(logger, "## Master escuchando en puerto %d", puerto_escucha);
+
+    // Inicializar la cola FIFO de queries
+    cola_init();
+
+    // Lanzar hilo de planificación
+    pthread_t planificador_thread;
+    pthread_create(&planificador_thread, NULL, loop_planificacion, logger);
+
+ // Lanzar hilo de aging solo si corresponde
+    if (strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo_aging > 0) {
+        intervalo_aging_ms = tiempo_aging;  // variable global
+        pthread_t aging_thread;
+        pthread_create(&aging_thread, NULL, loop_aging, NULL);
+        log_info(logger, "## Aging activado cada %d ms", tiempo_aging);
+    } else {
+        log_info(logger, "## Aging desactivado");
+    }
+
 
     // Aceptar conexión
     const int cliente_fd = aceptar_conexion(server_fd, logger);
@@ -57,6 +84,8 @@ int main(const int argc, char* argv[]) {
         log_destroy(logger);
         return EXIT_FAILURE;
     }
+    //Encolo la query en READY
+    cola_push(nueva_query);
 
     // TODO: Implementar conteo de workers conectados para nivel de multiprocesamiento
     int num_workers = 1; // Placeholder - implementar detección real de workers
@@ -70,15 +99,15 @@ int main(const int argc, char* argv[]) {
 
     // TODO: Implementar algoritmo de planificación para seleccionar worker
     // Por ahora simulamos la asignación al worker 1
-    int worker_seleccionado = 1;
+    //int worker_seleccionado = 1;
     
     // Asignar worker y cambiar estado a EXEC
-    if (asignar_worker_a_query(nueva_query, worker_seleccionado, logger) == 0) {
-        log_debug(logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d", 
-                 nueva_query->id, worker_seleccionado);
-    } else {
-        log_error(logger, "Error al asignar worker a la query ID %d", nueva_query->id);
-    }
+    //if (asignar_worker_a_query(nueva_query, worker_seleccionado, logger) == 0) {
+    //    log_debug(logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d", 
+    //             nueva_query->id, worker_seleccionado);
+    //} else {
+    //    log_error(logger, "Error al asignar worker a la query ID %d", nueva_query->id);
+    //}
 
     // Probamos mandar el archivo de query y el contenido a Query Control
     char* contenido_query = "SELECT * FROM tabla WHERE campo = 'valor';"; // Simulamos el contenido
