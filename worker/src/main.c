@@ -5,6 +5,7 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/conexiones.h>
+#include "worker.h"
 
 int main(int argc, char* argv[]) {
     if (argc < 3) {
@@ -24,6 +25,9 @@ int main(int argc, char* argv[]) {
     char* puerto_master = config_get_string_value(config, "PUERTO_MASTER");
     char* ip_storage = config_get_string_value(config, "IP_STORAGE");
     char* puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
+    char* pathDeLosQueries = config_get_string_value(config, "PATH_SCRIPTS");
+
+
 
     // Logger
     t_log* logger = log_create("worker.log", "WORKER", 1, log_level_from_string(log_level));
@@ -34,15 +38,15 @@ int main(int argc, char* argv[]) {
     */
 
     // Conectar a Storage
-    const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
+    /*const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
     if (storage_fd == -1) {
         config_destroy(config);
         log_destroy(logger);
         return EXIT_FAILURE;
     }
 
-    // Log obligatorio
-    log_debug(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
+    // Log NO obligatorio
+    log_debug(logger, "## Conexión al Storage exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
 
     // Enviar mensaje
     char mensaje[256];
@@ -115,6 +119,7 @@ int main(int argc, char* argv[]) {
         char archivo_recibido[128];
         char contenido[512];
         sscanf(buffer_master, "{\"archivo\":\"%127[^\"]\", \"contenido\":\"%511[^\"]\"}", archivo_recibido, contenido);
+        // deberiamos recibir el pc, pid y el query1.txt (path del query)
 
         // Log obligatorio
         log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", archivo_recibido, contenido);
@@ -124,14 +129,20 @@ int main(int argc, char* argv[]) {
         log_info(logger, "El Master cerró la conexión.");
     } else if (bytes_recibidos_master < 0) {
         log_error(logger, "Error al recibir datos del Master.");
-    }
+    }*/
 
+    //LOG OBLIGATORIO
+    //Recepción de Query: “## Query <QUERY_ID>: Se recibe la Query. El path de operaciones es: <PATH_QUERY>”
+
+   t_query_worker* queryWorker = crear_query_worker(0 , 0, "/query1.txt");
+
+    buscarPathDelQuery(logger,queryWorker,pathDeLosQueries);
 
 
     // Cerrar Socket de Storage
-    cerrar_socket(storage_fd, logger);
+   // cerrar_socket(storage_fd, logger);
     // Cerrar Socket de master
-    cerrar_socket(master_fd, logger);
+  //  cerrar_socket(master_fd, logger);
     // Cerrar General
     config_destroy(config);
     log_destroy(logger);
