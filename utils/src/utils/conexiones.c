@@ -101,21 +101,57 @@ ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger) {
     return bytes_enviados;
 }
 
-ssize_t recibir_mensaje(int socket_fd, char* buffer, size_t tam_buffer, t_log* logger) {
-    ssize_t bytes_recibidos = recv(socket_fd, buffer, tam_buffer - 1, 0);
+ssize_t recibir_mensaje(const int socket_fd, char* buffer, const size_t tam_buffer, t_log* logger) {
+    const ssize_t bytes_recibidos = recv(socket_fd, buffer, tam_buffer - 1, 0);
     
     if (bytes_recibidos == -1) {
         log_error(logger, "Error al recibir mensaje");
         return -1;
-    } else if (bytes_recibidos == 0) {
-        log_debug(logger, "La conexión fue cerrada por el otro extremo");
-        return 0;
     }
-    
+
+    if (bytes_recibidos == 0) {
+        log_debug(logger, "La conexión fue cerrada por el otro extremo");
+        return -2; // Indicar que la conexión se cerró
+    }
+
     buffer[bytes_recibidos] = '\0';  // Null-terminate string
     log_debug(logger, "Mensaje recibido (%zd bytes): %s", bytes_recibidos, buffer);
     
     return bytes_recibidos;
+}
+
+// TODO: Usar esta función en lugar de la anterior para poder manejar estructurar en lugar de chars (Me dio fiaca cambiarla en todos lados)
+int recibir_mensaje_mejorado(const int socket_fd, void* buffer, t_log* logger)
+{
+    const ssize_t bytes_recibidos = recv(socket_fd, buffer, sizeof(buffer) - 1, 0);
+
+    if (bytes_recibidos == -1) {
+        log_error(logger, "Error al recibir mensaje");
+        return -1;
+    }
+
+    if (bytes_recibidos == 0) {
+        log_debug(logger, "La conexión fue cerrada por el otro extremo");
+        return -2; // Indicar que la conexión se cerró
+    }
+
+    return 0; // Éxito
+}
+
+t_tipo_cliente identificar_cliente(const int socket_fd, t_log* logger) {
+    t_tipo_cliente cliente;
+    const ssize_t bytes_recibidos = recv(socket_fd, &cliente, sizeof(t_tipo_cliente), 0);
+    if (bytes_recibidos == -1) {
+        log_error(logger, "Error al identificar cliente");
+        return -1;
+    }
+
+    if (bytes_recibidos == 0) {
+        log_debug(logger, "La conexión fue cerrada por el cliente");
+        return -2; // Indicar que la conexión se cerró
+    }
+
+    return cliente;
 }
 
 void cerrar_socket(int socket_fd, t_log* logger) {

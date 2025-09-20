@@ -3,6 +3,16 @@
 
 #include <commons/log.h>
 
+typedef enum
+{
+    DESCONEXION = 0,
+    NEW_QUERY_CONTROL = 1,
+    NEW_WORKER = 2,
+    NEW_MASTER = 3,
+    NEW_STORAGE = 4,
+    ERROR = -1
+}t_tipo_cliente;
+
 /**
  * @brief Crea un socket servidor y lo configura para escuchar en el puerto especificado
  * @param puerto Puerto en el que el servidor va a escuchar
@@ -47,6 +57,23 @@ ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger);
  * @return Número de bytes recibidos, 0 si la conexión se cerró, o -1 en caso de error
  */
 ssize_t recibir_mensaje(int socket_fd, char* buffer, size_t tam_buffer, t_log* logger);
+
+/**
+ * @brief Recibe un mensaje a través de un socket y lo almacena en un buffer dinámico
+ * @param socket_fd File descriptor del socket
+ * @param buffer Puntero al buffer donde se almacenará el mensaje recibido (luego debe ser liberado por quien llama a esta función)
+ * @param logger Logger para registrar información
+ * @return -2 si la conexión se cerró, -1 en caso de error o 0 si fue exitoso
+ */
+int recibir_mensaje_mejorado(int socket_fd, void* buffer, t_log* logger);
+
+/**
+ * @brief Identifica el tipo de cliente conectado a través del socket
+ * @param socket_fd File descriptor del socket
+ * @param logger Logger para registrar información
+ * @return Tipo de cliente identificado, o ERROR en caso de error
+ */
+t_tipo_cliente identificar_cliente(int socket_fd, t_log* logger);
 
 /**
  * @brief Cierra un socket de forma segura
