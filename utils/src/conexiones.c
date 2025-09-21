@@ -1,16 +1,15 @@
-#include "conexiones.h"
+#include "../include/conexiones.h"
+#include <netdb.h>
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <netdb.h>
-#include <sys/socket.h>
-#include <netinet/in.h>
 #include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
 
 int crear_servidor(int puerto, int backlog, t_log* logger) {
     // Crear socket
-    int server_fd = socket(AF_INET, SOCK_STREAM, 0);
+    const int server_fd = socket(AF_INET, SOCK_STREAM, 0);
     if (server_fd == -1) {
         log_error(logger, "Error al crear el socket servidor");
         return -1;
@@ -90,7 +89,7 @@ int conectar_a_servidor(char* ip, char* puerto, t_log* logger) {
 }
 
 ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger) {
-    ssize_t bytes_enviados = send(socket_fd, mensaje, strlen(mensaje), 0);
+    const ssize_t bytes_enviados = send(socket_fd, mensaje, strlen(mensaje), 0);
     
     if (bytes_enviados == -1) {
         log_error(logger, "Error al enviar mensaje");
