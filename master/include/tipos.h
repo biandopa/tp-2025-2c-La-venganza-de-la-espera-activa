@@ -1,0 +1,88 @@
+#ifndef LA_VENGANZA_DE_LA_ESPERA_ACTIVA_TIPOS_H
+#define LA_VENGANZA_DE_LA_ESPERA_ACTIVA_TIPOS_H
+
+#include <pthread.h>
+#include <commons/log.h>
+#include <commons/collections/list.h>
+
+// Definición de estados
+#define ESTADO_READY "READY"
+#define ESTADO_EXEC "EXEC"
+#define ESTADO_EXIT "EXIT"
+
+// Forward declarations
+typedef struct t_query t_query;
+typedef struct t_conexion_query_control t_conexion_query_control;
+typedef struct t_mensaje_a_master t_mensaje_a_master;
+typedef struct t_conexion_worker t_conexion_worker;
+typedef struct t_mensaje_worker t_mensaje_worker;
+typedef struct t_master_estado t_master_estado;
+typedef struct t_thread_conexion_args t_thread_args;
+
+/* ----------------------- Queries ---------------------------------- */
+// Estructura para representar una query
+struct t_query {
+    int id;
+    char* archivo_query;
+    int prioridad;
+    char* estado;
+    int worker_asignado;  // -1 si no tiene worker asignado
+    int cliente_fd;       // File descriptor de la conexión del Query Control
+};
+
+/* ----------------------- Conexiones ---------------------------------- */
+// Estructura para gestionar una conexión de Query Control
+struct t_conexion_query_control {
+    int cliente_fd;
+    pthread_t thread_id;
+    t_query* query_actual;
+    int activa;           // 1 si la conexión está activa, 0 si se cerró
+};
+
+// Estructura para gestionar una conexión de Worker
+struct t_conexion_worker {
+    int cliente_fd;
+    pthread_t thread_id;
+    // TODO: Agregar los campos que faltan
+    int activa;           // 1 si la conexión está activa, 0 si se cerró
+};
+
+/* -------------------------- Mensajes ---------------------------------- */
+
+// Estructura para recibir el mensaje de Query Control
+struct t_mensaje_a_master {
+    char archivo_query[128];
+    int prioridad;
+};
+
+
+// Estructura para recibir el mensaje de Worker (TODO: Completar correctamente)
+struct t_mensaje_worker {
+    int id_query;
+    char estado[16];
+    char resultado[256];
+};
+
+/* -------------------------- Estado Global de Master ---------------------------- */
+
+// Estructura para pasar argumentos seguros a threads de conexión
+struct t_thread_conexion_args {
+    int cliente_fd;
+    t_master_estado* estado;
+};
+
+// Estructura global para gestionar el estado del Master
+struct t_master_estado {
+    int server_fd;
+    t_list* conexiones_activas_query;  // Lista de t_conexion_query_control*
+    t_list* conexiones_activas_worker; // Lista de t_conexion_worker*
+    t_list* queries_activas;     // Lista de t_query*
+    pthread_mutex_t mutex_conexiones_query; // Mutex para proteger acceso a la lista de conexiones de Query Control
+    pthread_mutex_t mutex_conexiones_worker; // Mutex para proteger acceso a la lista de conexiones de Workers
+    pthread_mutex_t mutex_queries;
+    pthread_mutex_t mutex_logger;    // Mutex para proteger acceso al logger
+    t_log* logger;
+    int running;              // Flag para controlar el bucle de aceptación de conexiones
+};
+
+#endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_TIPOS_H
