@@ -88,7 +88,7 @@ int conectar_a_servidor(char* ip, char* puerto, t_log* logger) {
     return cliente_fd;
 }
 
-ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger) {
+ssize_t enviar_mensaje(const int socket_fd, const char* mensaje, t_log* logger) {
     const ssize_t bytes_enviados = send(socket_fd, mensaje, strlen(mensaje), 0);
     
     if (bytes_enviados == -1) {
@@ -97,6 +97,22 @@ ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger) {
     }
     
     log_debug(logger, "Mensaje enviado (%zd bytes): %s", bytes_enviados, mensaje);
+    return bytes_enviados;
+}
+
+ssize_t enviar_mensaje_mejorado(const int socket_fd, const void* mensaje, size_t tamaño, t_log* logger) {
+    const ssize_t bytes_enviados = send(socket_fd, mensaje, tamaño, 0);
+
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar mensaje");
+        return -1;
+    }
+
+    if (bytes_enviados != tamaño) {
+        log_warning(logger, "No se enviaron todos los bytes esperados (%zd de %zu)", bytes_enviados, tamaño);
+    }
+
+    log_debug(logger, "Mensaje enviado (%zd bytes)", bytes_enviados);
     return bytes_enviados;
 }
 
@@ -120,9 +136,9 @@ ssize_t recibir_mensaje(const int socket_fd, char* buffer, const size_t tam_buff
 }
 
 // TODO: Usar esta función en lugar de la anterior para poder manejar estructurar en lugar de chars (Me dio fiaca cambiarla en todos lados)
-int recibir_mensaje_mejorado(const int socket_fd, void* buffer, t_log* logger)
+int recibir_mensaje_mejorado(const int socket_fd, void* buffer, size_t tamaño, t_log* logger)
 {
-    const ssize_t bytes_recibidos = recv(socket_fd, buffer, sizeof(buffer) - 1, 0);
+    const ssize_t bytes_recibidos = recv(socket_fd, buffer, tamaño, 0);
 
     if (bytes_recibidos == -1) {
         log_error(logger, "Error al recibir mensaje");
@@ -134,6 +150,7 @@ int recibir_mensaje_mejorado(const int socket_fd, void* buffer, t_log* logger)
         return -2; // Indicar que la conexión se cerró
     }
 
+    log_debug(logger, "Mensaje recibido (%zd bytes)", bytes_recibidos);
     return 0; // Éxito
 }
 
@@ -158,4 +175,88 @@ void cerrar_socket(int socket_fd, t_log* logger) {
         close(socket_fd);
         log_debug(logger, "Socket cerrado correctamente");
     }
+}
+
+ssize_t serializar_estructura(const void* estructura, char* buffer, size_t tam_estructura, size_t tam_buffer) {
+    if (estructura == NULL || buffer == NULL || tam_estructura == 0) {
+        return -1;
+    }
+
+    // Verificar que el buffer sea suficientemente grande
+    if (tam_buffer < tam_estructura) {
+        return -1;
+    }
+
+    // Serializar directamente la estructura (método simple - copia binaria)
+    memcpy(buffer, estructura, tam_estructura);
+    
+    return tam_estructura;
+}
+
+int deserializar_estructura(const char* buffer, size_t tam_datos, void* estructura, size_t tam_estructura) {
+    if (buffer == NULL || estructura == NULL || tam_estructura == 0) {
+        return -1;
+    }
+
+    // Verificar que el tamaño sea correcto
+    if (tam_datos != tam_estructura) {
+        return -1;
+    }
+
+    // Deserializar directamente la estructura
+    memcpy(estructura, buffer, tam_estructura);
+    
+    return 0;
+}
+
+ssize_t serializar_string(const char* cadena, char* buffer, size_t tam_buffer) {
+    if (cadena == NULL || buffer == NULL) {
+        return -1;
+    }
+
+    size_t longitud = strlen(cadena);
+    
+    // Verificar que el buffer sea suficientemente grande (4 bytes para longitud + datos)
+    if (tam_buffer < sizeof(uint32_t) + longitud) {
+        return -1;
+    }
+
+    // Serializar longitud (4 bytes) + datos
+    uint32_t longitud_red = htonl((uint32_t)longitud);
+    memcpy(buffer, &longitud_red, sizeof(uint32_t));
+    memcpy(buffer + sizeof(uint32_t), cadena, longitud);
+    
+    return sizeof(uint32_t) + longitud;
+}
+
+ssize_t deserializar_string(const char* buffer, size_t tamaño, char* cadena, size_t tam_cadena) {
+    if (buffer == NULL || cadena == NULL) {
+        return -1;
+    }
+
+    // Verificar que al menos tengamos espacio para la longitud
+    if (tamaño < sizeof(uint32_t)) {
+        return -1;
+    }
+
+    // Leer longitud
+    uint32_t longitud_red;
+    memcpy(&longitud_red, buffer, sizeof(uint32_t));
+    uint32_t longitud = ntohl(longitud_red);
+    
+    // Verificar que tengamos suficientes datos
+    if (tamaño < sizeof(uint32_t) + longitud) {
+        return -1;
+    }
+
+    // Verificar que el buffer de destino sea suficientemente grande
+    if (tam_cadena <= longitud) {
+        return -1;
+    }
+
+    // Copiar datos y null-terminate
+    memcpy(cadena, buffer + sizeof(uint32_t), longitud);
+    cadena[longitud] = '\0';
+    
+    return sizeof(uint32_t) + longitud;
 }

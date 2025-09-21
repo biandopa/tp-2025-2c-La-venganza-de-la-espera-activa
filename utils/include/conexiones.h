@@ -49,6 +49,16 @@ int conectar_a_servidor(char* ip, char* puerto, t_log* logger);
 ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger);
 
 /**
+ * @brief Envía un mensaje a través de un socket (versión mejorada para estructuras)
+ * @param socket_fd File descriptor del socket
+ * @param mensaje Puntero al mensaje a enviar
+ * @param tamaño Tamaño en bytes del mensaje a enviar
+ * @param logger Logger para registrar información
+ * @return Número de bytes enviados, o -1 en caso de error
+ */
+ssize_t enviar_mensaje_mejorado(int socket_fd, const void* mensaje, size_t tamaño, t_log* logger);
+
+/**
  * @brief Recibe un mensaje a través de un socket
  * @param socket_fd File descriptor del socket
  * @param buffer Buffer donde se almacenará el mensaje recibido
@@ -59,13 +69,14 @@ ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger);
 ssize_t recibir_mensaje(int socket_fd, char* buffer, size_t tam_buffer, t_log* logger);
 
 /**
- * @brief Recibe un mensaje a través de un socket y lo almacena en un buffer dinámico
+ * @brief Recibe un mensaje a través de un socket y lo almacena en un buffer
  * @param socket_fd File descriptor del socket
- * @param buffer Puntero al buffer donde se almacenará el mensaje recibido (luego debe ser liberado por quien llama a esta función)
+ * @param buffer Puntero al buffer donde se almacenará el mensaje recibido
+ * @param tamaño Tamaño esperado del mensaje en bytes
  * @param logger Logger para registrar información
  * @return -2 si la conexión se cerró, -1 en caso de error o 0 si fue exitoso
  */
-int recibir_mensaje_mejorado(int socket_fd, void* buffer, t_log* logger);
+int recibir_mensaje_mejorado(int socket_fd, void* buffer, size_t tamaño, t_log* logger);
 
 /**
  * @brief Identifica el tipo de cliente conectado a través del socket
@@ -81,5 +92,44 @@ t_tipo_cliente identificar_cliente(int socket_fd, t_log* logger);
  * @param logger Logger para registrar información
  */
 void cerrar_socket(int socket_fd, t_log* logger);
+
+/**
+ * @brief Serializa una estructura genérica a bytes
+ * @param estructura Puntero a la estructura a serializar
+ * @param buffer Buffer donde se almacenarán los bytes serializados
+ * @param tam_estructura Tamaño de la estructura a serializar
+ * @param tam_buffer Tamaño del buffer de destino
+ * @return Número de bytes serializados, o -1 en caso de error
+ */
+ssize_t serializar_estructura(const void* estructura, char* buffer, size_t tam_estructura, size_t tam_buffer);
+
+/**
+ * @brief Deserializa bytes a una estructura genérica
+ * @param buffer Buffer con los bytes a deserializar
+ * @param tam_datos Tamaño de los datos a deserializar
+ * @param estructura Puntero donde se almacenará la estructura deserializada
+ * @param tam_estructura Tamaño esperado de la estructura
+ * @return 0 si fue exitoso, -1 en caso de error
+ */
+int deserializar_estructura(const char* buffer, size_t tam_datos, void* estructura, size_t tam_estructura);
+
+/**
+ * @brief Serializa un string para envío por red (incluye longitud)
+ * @param cadena String a serializar
+ * @param buffer Buffer donde se almacenarán los bytes serializados
+ * @param tam_buffer Tamaño del buffer de destino
+ * @return Número de bytes serializados, o -1 en caso de error
+ */
+ssize_t serializar_string(const char* cadena, char* buffer, size_t tam_buffer);
+
+/**
+ * @brief Deserializa un string desde bytes (lee longitud + datos)
+ * @param buffer Buffer con los bytes a deserializar
+ * @param tamaño Tamaño disponible del buffer
+ * @param cadena Buffer donde se almacenará el string deserializado
+ * @param tam_cadena Tamaño máximo del buffer de destino
+ * @return Número de bytes leídos, o -1 en caso de error
+ */
+ssize_t deserializar_string(const char* buffer, size_t tamaño, char* cadena, size_t tam_cadena);
 
 #endif /* CONEXIONES_H_ */
