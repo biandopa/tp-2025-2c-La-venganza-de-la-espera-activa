@@ -26,15 +26,16 @@ ssize_t enviar_mensaje_a_master(int socket_fd, const t_mensaje_a_master* mensaje
         return -1;
     }
 
-    char buffer[sizeof(t_mensaje_a_master)];
-    ssize_t bytes_serializados = serializar_mensaje_de_master(mensaje, buffer, sizeof(buffer));
+    char buffer[sizeof(t_mensaje_a_master)] = {0};
+
+    const ssize_t bytes_serializados = serializar_mensaje_de_master(mensaje, buffer, sizeof(buffer));
     
     if (bytes_serializados == -1) {
         log_error(logger, "Error al serializar mensaje a master");
         return -1;
     }
 
-    return enviar_mensaje_mejorado(socket_fd, buffer, bytes_serializados, logger);
+    return enviar_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
 }
 
 int recibir_mensaje_de_master(int socket_fd, t_mensaje_a_master* mensaje, t_log* logger) {
@@ -57,13 +58,14 @@ ssize_t enviar_tipo_cliente(int socket_fd, const char* tipo_cliente, t_log* logg
         return -1;
     }
 
-    char buffer[512];
-    ssize_t bytes_serializados = serializar_string(tipo_cliente, buffer, sizeof(buffer));
+    char buffer[512] = {0};
+
+    const ssize_t bytes_serializados = serializar_string(tipo_cliente, buffer, sizeof(buffer));
     
     if (bytes_serializados == -1) {
         log_error(logger, "Error al serializar tipo de cliente");
         return -1;
     }
 
-    return enviar_mensaje_mejorado(socket_fd, buffer, bytes_serializados, logger);
+    return enviar_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
 }
