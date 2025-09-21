@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
@@ -138,19 +139,39 @@ ssize_t recibir_mensaje(const int socket_fd, char* buffer, const size_t tam_buff
 // TODO: Usar esta función en lugar de la anterior para poder manejar estructurar en lugar de chars (Me dio fiaca cambiarla en todos lados)
 int recibir_mensaje_mejorado(const int socket_fd, void* buffer, size_t tamaño, t_log* logger)
 {
+    log_debug(logger, "Intentando recibir mensaje de %zd bytes en socket FD %d", tamaño, socket_fd);
+    
+    // Configurar timeout para recv() para evitar bloqueos indefinidos
+    struct timeval timeout;
+    timeout.tv_sec = 10;  // 10 segundos de timeout
+    timeout.tv_usec = 0;
+    
+    if (setsockopt(socket_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+        log_warning(logger, "No se pudo configurar timeout para recv() en FD %d", socket_fd);
+    }
+    
     const ssize_t bytes_recibidos = recv(socket_fd, buffer, tamaño, 0);
 
     if (bytes_recibidos == -1) {
-        log_error(logger, "Error al recibir mensaje");
+        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            log_error(logger, "Timeout al recibir mensaje en FD %d - Cliente no envió datos a tiempo", socket_fd);
+        } else {
+            log_error(logger, "Error al recibir mensaje en FD %d: %s", socket_fd, strerror(errno));
+        }
         return -1;
     }
 
     if (bytes_recibidos == 0) {
-        log_debug(logger, "La conexión fue cerrada por el otro extremo");
+        log_debug(logger, "La conexión fue cerrada por el otro extremo (FD %d)", socket_fd);
         return -2; // Indicar que la conexión se cerró
     }
 
-    log_debug(logger, "Mensaje recibido (%zd bytes)", bytes_recibidos);
+    if (bytes_recibidos != (ssize_t)tamaño) {
+        log_warning(logger, "Se recibieron %zd bytes pero se esperaban %zd en FD %d", 
+                   bytes_recibidos, tamaño, socket_fd);
+    }
+
+    log_debug(logger, "Mensaje recibido exitosamente (%zd bytes) en FD %d", bytes_recibidos, socket_fd);
     return 0; // Éxito
 }
 
