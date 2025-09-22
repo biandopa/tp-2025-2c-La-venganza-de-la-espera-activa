@@ -1,4 +1,5 @@
 #include "../include/conexiones.h"
+#include "../include/error_codes.h"
 #include <netdb.h>
 #include <stdio.h>
 #include <string.h>
@@ -43,11 +44,42 @@ int crear_servidor(int puerto, int backlog, t_log* logger) {
 int aceptar_conexion(int server_fd, t_log* logger) {
     struct sockaddr_in cliente_addr;
     socklen_t addr_size = sizeof(cliente_addr);
-    
-    int cliente_fd = accept(server_fd, (struct sockaddr*)&cliente_addr, &addr_size);
+
+    const int cliente_fd = accept(server_fd, (struct sockaddr*)&cliente_addr, &addr_size);
     if (cliente_fd == -1) {
-        log_error(logger, "Error al aceptar conexión entrante");
-        return -1;
+        // Manejar errores específicos usando errno
+        switch (errno) {
+            case EWOULDBLOCK:
+            #if EWOULDBLOCK != EAGAIN
+            case EAGAIN:
+            #endif
+                log_debug(logger, "No hay conexiones pendientes en el socket");
+                return ACCEPT_ERROR_NO_PENDING;
+                
+            case ECONNABORTED:
+                log_warning(logger, "Conexión abortada por el cliente antes de completarse");
+                return ACCEPT_ERROR_CONN_ABORTED;
+                
+            case EINTR:
+                log_debug(logger, "accept() interrumpido por señal");
+                return ACCEPT_ERROR_INTERRUPTED;
+                
+            case EBADF:
+                log_debug(logger, "Socket cerrado durante accept() - probablemente shutdown del programa");
+                return ACCEPT_ERROR_SOCKET_CLOSED;
+                
+            case ENOTSOCK:
+                log_error(logger, "El descriptor no es un socket válido");
+                return ACCEPT_ERROR_NOT_SOCKET;
+                
+            case EOPNOTSUPP:
+                log_error(logger, "El socket no es de tipo SOCK_STREAM");
+                return ACCEPT_ERROR_WRONG_TYPE;
+                
+            default:
+                log_error(logger, "Error desconocido al aceptar conexión: %s", strerror(errno));
+                return ACCEPT_ERROR_UNKNOWN;
+        }
     }
 
     char* ip_cliente = inet_ntoa(cliente_addr.sin_addr);

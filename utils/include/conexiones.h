@@ -1,6 +1,7 @@
 #ifndef CONEXIONES_H_
 #define CONEXIONES_H_
 
+#include <sys/types.h>
 #include <commons/log.h>
 
 typedef enum
@@ -26,7 +27,14 @@ int crear_servidor(int puerto, int backlog, t_log* logger);
  * @brief Acepta una conexión entrante en un socket servidor
  * @param server_fd File descriptor del socket servidor
  * @param logger Logger para registrar información
- * @return File descriptor del cliente conectado, o -1 en caso de error
+ * @return File descriptor del cliente conectado (>=0), o código de error específico:
+ *         -1: Error desconocido
+ *         -2: No hay conexiones pendientes (socket no-bloqueante)
+ *         -3: Conexión abortada por el cliente
+ *         -4: Llamada interrumpida por señal (se puede reintentar)
+ *         -7: El descriptor no es un socket válido
+ *         -8: El socket no es de tipo SOCK_STREAM
+ *         -9: Socket cerrado (típico durante shutdown del programa)
  */
 int aceptar_conexion(int server_fd, t_log* logger);
 
