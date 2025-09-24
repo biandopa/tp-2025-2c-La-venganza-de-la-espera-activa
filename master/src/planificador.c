@@ -1,7 +1,9 @@
-#include <stdlib.h>
+#include "../include/planificador.h"
 #include <pthread.h>
+#include <stdlib.h>
+#include <unistd.h>
 #include "estados.c"
-#include <../include/planificador.h>
+#include "../include/tipos.h"
 
 cola_t cola_ready; // definición real
 
@@ -41,9 +43,31 @@ t_query* cola_pop() {
     return q;
 }
 
+// Inserción ordenada por prioridad (menor número = más prioridad)
+void encolar_prioridad(t_query* query) {
+    if (!cola_ready.head || query->prioridad < cola_ready.head->query->prioridad) {
+        nodo_t* n = malloc(sizeof(nodo_t));
+        n->query = query;
+        n->next = cola_ready.head;
+        cola_ready.head = n;
+        if (!cola_ready.tail) cola_ready.tail = n;
+        return;
+    }
+
+    nodo_t* actual = cola_ready.head;
+    while (actual->next && actual->next->query->prioridad <= query->prioridad) {
+        actual = actual->next;
+    }
+    nodo_t* n = malloc(sizeof(nodo_t));
+    n->query = query;
+    n->next = actual->next;
+    actual->next = n;
+    if (!n->next) cola_ready.tail = n;
+}
+
 //Loop de planificacion en hilo aparte
 void* loop_planificacion(void* arg) {
-    t_log* logger = (t_log*)arg;
+    t_log* logger = arg;
 
     while (1) {
         t_query* query = cola_pop();
@@ -53,6 +77,7 @@ void* loop_planificacion(void* arg) {
 
         if (worker_libre == -1) {
             if (strcmp(algoritmo, "PRIORIDADES") == 0) {
+                encolar_prioridad(query);
                 // Revisar desalojos según prioridad
                 int worker_a_desalojar = buscar_worker_menor_prioridad(query->prioridad);
                 if (worker_a_desalojar != -1) {
