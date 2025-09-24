@@ -1,4 +1,4 @@
-#include "id_manager.h"
+#include "../include/id_manager.h"
 
 // Variable global para el contador de IDs, protegida por mutex
 static int contador_id = 0;
