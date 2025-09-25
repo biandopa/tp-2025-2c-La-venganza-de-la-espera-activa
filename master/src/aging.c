@@ -1,7 +1,7 @@
+#include "../include/aging.h"
 #include <pthread.h>
 #include <unistd.h>
 #include "../include/planificador.h"
-#include "../include/aging.h"
 
 
 int intervalo_aging_ms = 0;  // se inicializa a 0

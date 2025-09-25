@@ -10,6 +10,23 @@ cola_t cola_ready; // definición real
 void cola_init() {
     cola_ready.head = cola_ready.tail = NULL;
     pthread_mutex_init(&cola_ready.lock, NULL);
+    sem_init(&cola_ready.semaforo_queries, 0, 0); // Inicializar semáforo en 0
+}
+
+void cola_destroy() {
+    // Liberar todos los nodos restantes en la cola
+    pthread_mutex_lock(&cola_ready.lock);
+    while (cola_ready.head) {
+        nodo_t* temp = cola_ready.head;
+        cola_ready.head = cola_ready.head->next;
+        free(temp);
+    }
+    cola_ready.tail = NULL;
+    pthread_mutex_unlock(&cola_ready.lock);
+    
+    // Destruir mutex y semáforo
+    pthread_mutex_destroy(&cola_ready.lock);
+    sem_destroy(&cola_ready.semaforo_queries);
 }
 
 void cola_push(t_query* q) {
@@ -25,6 +42,9 @@ void cola_push(t_query* q) {
     }
     cola_ready.tail = n;
     pthread_mutex_unlock(&cola_ready.lock);
+    
+    // Señalizar al planificador que hay una nueva query disponible
+    sem_post(&cola_ready.semaforo_queries);
 }
 
 t_query* cola_pop() {
@@ -51,6 +71,8 @@ void encolar_prioridad(t_query* query) {
         n->next = cola_ready.head;
         cola_ready.head = n;
         if (!cola_ready.tail) cola_ready.tail = n;
+        // Señalizar que hay una nueva query disponible
+        sem_post(&cola_ready.semaforo_queries);
         return;
     }
 
@@ -63,6 +85,9 @@ void encolar_prioridad(t_query* query) {
     n->next = actual->next;
     actual->next = n;
     if (!n->next) cola_ready.tail = n;
+    
+    // Señalizar que hay una nueva query disponible
+    sem_post(&cola_ready.semaforo_queries);
 }
 
 //Loop de planificacion en hilo aparte
@@ -70,8 +95,14 @@ void* loop_planificacion(void* arg) {
     t_log* logger = arg;
 
     while (1) {
+        // Esperar hasta que haya una query disponible (bloqueo eficiente)
+        sem_wait(&cola_ready.semaforo_queries);
+        
         t_query* query = cola_pop();
-        if (!query) { usleep(10000); continue; }
+        if (!query) { 
+            // Esto puede pasar en casos de race condition, simplemente continuar
+            continue; 
+        }
 
         int worker_libre = obtener_worker_libre();
 
@@ -85,20 +116,17 @@ void* loop_planificacion(void* arg) {
                     reencolar_query_en_ready(worker_a_desalojar, pc);
                     worker_libre = worker_a_desalojar;
                 } else {
-                    // No se puede desalojar
+                    // No se puede desalojar, volver a encolar
                     cola_push(query);
-                    usleep(10000);
                     continue;
                 }
             } else if (strcmp(algoritmo, "FIFO") == 0) {
                 // FIFO: no hay workers libres, volver a encolar
                 cola_push(query);
-                usleep(10000);
                 continue;
             } else{
                 log_error(logger, "Algoritmo de planificación desconocido: %s", algoritmo);
                 cola_push(query);
-                usleep(10000);
                 continue;
             }
         }

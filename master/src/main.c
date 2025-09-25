@@ -151,6 +151,9 @@ int main(const int argc, char* argv[]) {
     // Cerrar socket servidor
     cerrar_socket(server_fd, logger);
     
+    // Limpiar cola de queries
+    cola_destroy();
+    
     // Limpiar estado del Master
     destruir_master_estado(estado);
     

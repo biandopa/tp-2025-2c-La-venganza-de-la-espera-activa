@@ -21,16 +21,13 @@ t_master_estado* inicializar_master_estado(const int server_fd, t_log* logger) {
     // Inicializar listas
     estado->conexiones_activas_query = list_create();
     estado->conexiones_activas_worker = list_create();
-    estado->queries_activas = list_create();
 
     // Inicializar mutex (no necesitamos mutex_threads para threads detached)
     if (pthread_mutex_init(&estado->mutex_conexiones_query, NULL) != 0 ||
-        pthread_mutex_init(&estado->mutex_conexiones_worker, NULL) != 0 ||
-        pthread_mutex_init(&estado->mutex_queries, NULL) != 0) {
+        pthread_mutex_init(&estado->mutex_conexiones_worker, NULL) != 0) {
         log_error(logger, "Error al inicializar mutex de conexiones o queries");
         list_destroy(estado->conexiones_activas_query);
         list_destroy(estado->conexiones_activas_worker);
-        list_destroy(estado->queries_activas);
         free(estado);
         return NULL;
         }

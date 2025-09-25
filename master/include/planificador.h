@@ -2,7 +2,7 @@
 #define PLANIFICADOR_H_
 
 #include <pthread.h>
-#include "../include/estados.h"
+#include <semaphore.h>
 
 
 typedef struct nodo {
@@ -14,6 +14,7 @@ typedef struct {
     nodo_t* head;
     nodo_t* tail;
     pthread_mutex_t lock;
+    sem_t semaforo_queries; // Semáforo para señalizar nuevas queries disponibles
 } cola_t;
 extern cola_t cola_ready;
 // Variable global para el algoritmo de planificación
@@ -24,6 +25,12 @@ extern char algoritmo[32];
  * @return Void
  */
 void cola_init();
+
+/**
+ * @brief Destruye la cola de procesos READY y libera recursos
+ * @return Void
+ */
+void cola_destroy();
 
 
 /**
