@@ -2,21 +2,22 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <../../utils/include/conexiones.h>
 #include <commons/config.h>
 #include <commons/log.h>
+#include "../include/aging.h"
 #include "../include/build.h"
 #include "../include/estados.h"
 #include "../include/planificador.h"
-#include <pthread.h>
-#include "../include/aging.h"
 
 #define BACKLOG 10
 #define MAX_BUFFER 1024
 
 // Variable global para manejar las señales sobre el estado del Master
 t_master_estado* estado_global = NULL;
+char algoritmo[32]; // Variable global para el algoritmo de planificación
 
 void manejar_signal(const int signal) {
     if (estado_global != NULL)
@@ -40,8 +41,6 @@ int main(const int argc, char* argv[]) {
 
     // Leer config
     char config_file[256];
-    // Variable global para el algoritmo de planificación
-    char algoritmo[32];
     snprintf(config_file, sizeof(config_file), "configs/%s", argv[1]);
 
     t_config* config = config_create(config_file);
@@ -52,7 +51,7 @@ int main(const int argc, char* argv[]) {
 
     const int puerto_escucha = config_get_int_value(config, "PUERTO");
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
-    int tiempo_aging = config_get_int_value(config, "TIEMPO_AGING");
+    const int tiempo_aging = config_get_int_value(config, "TIEMPO_AGING");
     strcpy(algoritmo, config_get_string_value(config, "ALGORITMO_PLANIFICACION"));
 
     // Logger
@@ -73,8 +72,7 @@ int main(const int argc, char* argv[]) {
 
     log_debug(logger, "## Master escuchando en puerto %d", puerto_escucha);
 
-
-    // Inicializar la cola FIFO de queries
+    // Inicializar la cola de queries
     cola_init();
 
     // Lanzar hilo de planificación
@@ -100,28 +98,10 @@ int main(const int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    //Encolo la query en READY
-    cola_push(nueva_query);
-
-    // TODO: Implementar conteo de workers conectados para nivel de multiprocesamiento
-    int num_workers = 1; // Placeholder - implementar detección real de workers
-
     // Configurar manejo de señales para cerrar adecuadamente el Master
     estado_global = estado;
     signal(SIGINT, manejar_signal); // Ctrl+C
     signal(SIGTERM, manejar_signal); // kill
-
-    // TODO: Implementar algoritmo de planificación para seleccionar worker
-    // Por ahora simulamos la asignación al worker 1
-    //int worker_seleccionado = 1;
-
-    // Asignar worker y cambiar estado a EXEC
-    //if (asignar_worker_a_query(nueva_query, worker_seleccionado, logger) == 0) {
-    //    log_debug(logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d",
-    //             nueva_query->id, worker_seleccionado);
-    //} else {
-    //    log_error(logger, "Error al asignar worker a la query ID %d", nueva_query->id);
-    //}
 
     // Bucle principal para aceptar conexiones de Query Control
     while (estado->running) {

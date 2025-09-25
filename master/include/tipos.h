@@ -76,10 +76,8 @@ struct t_master_estado {
     int server_fd;
     t_list* conexiones_activas_query;  // Lista de t_conexion_query_control*
     t_list* conexiones_activas_worker; // Lista de t_conexion_worker*
-    t_list* queries_activas;     // Lista de t_query*
     pthread_mutex_t mutex_conexiones_query; // Mutex para proteger acceso a la lista de conexiones de Query Control
     pthread_mutex_t mutex_conexiones_worker; // Mutex para proteger acceso a la lista de conexiones de Workers
-    pthread_mutex_t mutex_queries;
     pthread_mutex_t mutex_logger;    // Mutex para proteger acceso al logger
     t_log* logger;
     int running;              // Flag para controlar el bucle de aceptación de conexiones

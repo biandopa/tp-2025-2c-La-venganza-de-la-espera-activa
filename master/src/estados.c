@@ -105,7 +105,7 @@ char* obtener_estado_query(const t_query* query) {
     return query->estado;
 }
 
-t_query* buscar_query_por_id(t_master_estado* estado, int query_id) {
+/*t_query* buscar_query_por_id(t_master_estado* estado, int query_id) {
     if (estado == NULL) {
         return NULL;
     }
@@ -122,7 +122,7 @@ t_query* buscar_query_por_id(t_master_estado* estado, int query_id) {
     
     pthread_mutex_unlock(&estado->mutex_queries);
     return NULL;
-}
+}*/
 
 int enviar_mensaje_a_query_control(t_master_estado* estado, const int query_id, const char* mensaje) {
     if (estado == NULL || mensaje == NULL) {
