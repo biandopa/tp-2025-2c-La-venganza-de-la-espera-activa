@@ -5,8 +5,12 @@
 #include "../../utils/include/conexiones.h"
 #include "../../utils/include/id_manager.h"
 
+// Declaración extern del estado global del master
+extern t_master_estado* estado_global;
+
 // Array de estados válidos
 const char *ESTADOS[] = { ESTADO_READY, ESTADO_EXEC, ESTADO_EXIT };
+
 
 t_query* crear_query(const char* archivo_query, const int prioridad, const int cliente_fd) {
     t_query* nueva_query = malloc(sizeof(t_query));
@@ -30,6 +34,7 @@ t_query* crear_query(const char* archivo_query, const int prioridad, const int c
     
     nueva_query->worker_asignado = -1; // Sin worker asignado inicialmente
     nueva_query->cliente_fd = cliente_fd; // Asociar con la conexión del Query Control
+    nueva_query->pc = 0; // Inicializar PC en 0
     
     return nueva_query;
 }
@@ -72,11 +77,9 @@ int cambiar_estado_query(t_query* query, char* nuevo_estado, t_log* logger) {
     return 0;
 }
 
+// Función para asignar una query a un worker
 int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
-    if (query == NULL) {
-        if (logger) {
-            log_error(logger, "Error: query es NULL");
-        }
+    if (query == NULL || worker_id < 0 || estado_global == NULL) {
         return -1;
     }
 
@@ -89,14 +92,41 @@ int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
         return -1;
     }
 
-    // Asignar worker
+    // Verificar que el worker existe y está libre
+    pthread_mutex_lock(&estado_global->mutex_conexiones_worker);
+
+    t_conexion_worker* worker = list_get(estado_global->conexiones_activas_worker, worker_id);
+    if (worker == NULL || !worker->activa || worker->query_asignada != NULL) {
+        pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
+        return -1; // Worker no válido o ya ocupado
+    }
+
+    // Asignar query al worker
+    worker->query_asignada = query;
     query->worker_asignado = worker_id;
 
-    // Cambiar estado a EXEC
+    pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
+
+    // Cambiar estado de la query a EXEC
     const int resultado = cambiar_estado_query(query, ESTADO_EXEC, logger);
+
+    if (resultado == 0) {
+        log_debug(logger, "## Query ID %d asignada correctamente al Worker %d",
+            query->id, worker_id);
+        
+        // TODO: Aquí se debería enviar al worker tanto la query como el PC
+        // para que sepa desde dónde continuar la ejecución
+    } else {
+        // Revertir asignación en caso de error
+        pthread_mutex_lock(&estado_global->mutex_conexiones_worker);
+        worker->query_asignada = NULL;
+        query->worker_asignado = -1;
+        pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
+    }
 
     return resultado;
 }
+
 
 char* obtener_estado_query(const t_query* query) {
     if (query == NULL) {
@@ -124,24 +154,18 @@ char* obtener_estado_query(const t_query* query) {
     return NULL;
 }*/
 
-int enviar_mensaje_a_query_control(t_master_estado* estado, const int query_id, const char* mensaje) {
-    if (estado == NULL || mensaje == NULL) {
-        return -1;
-    }
-
-    const t_query* query = buscar_query_por_id(estado, query_id);
-    if (query == NULL) {
-        log_error(estado->logger, "No se encontró query con ID %d", query_id);
+int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* mensaje) {
+    if (estado == NULL || mensaje == NULL || query == NULL) {
         return -1;
     }
 
     const ssize_t bytes_enviados = enviar_mensaje(query->cliente_fd, mensaje, estado->logger);
     if (bytes_enviados == -1) {
-        log_error(estado->logger, "Error al enviar mensaje al Query Control (Query ID: %d)", query_id);
+        log_error(estado->logger, "Error al enviar mensaje al Query Control (Query ID: %d)", query->id);
         return -1;
     }
     
-    log_debug(estado->logger, "Mensaje enviado al Query Control (Query ID: %d): %s", query_id, mensaje);
+    log_debug(estado->logger, "Mensaje enviado al Query Control (Query ID: %d): %s", query->id, mensaje);
     return 0;
 }
 
