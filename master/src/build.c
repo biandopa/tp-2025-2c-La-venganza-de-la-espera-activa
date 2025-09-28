@@ -164,6 +164,7 @@ void* manejar_conexion_cliente(void* arg) {
 
             nueva_conexion->cliente_fd = cliente_fd;
             nueva_conexion->thread_id = pthread_self();
+            nueva_conexion->query_asignada = NULL;
             nueva_conexion->activa = 1;
 
             // Agregar conexión a la lista

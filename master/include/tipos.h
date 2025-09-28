@@ -28,6 +28,7 @@ struct t_query {
     char* estado;
     int worker_asignado;  // -1 si no tiene worker asignado
     int cliente_fd;       // File descriptor de la conexión del Query Control
+    int pc;              // Program Counter - posición donde debe continuar la ejecución
 };
 
 /* ----------------------- Conexiones ---------------------------------- */
@@ -44,7 +45,8 @@ struct t_conexion_worker {
     int cliente_fd;
     pthread_t thread_id;
     // TODO: Agregar los campos que faltan
-    int activa;           // 1 si la conexión está activa, 0 si se cerró
+    t_query* query_asignada;  // Query actualmente ejecutándose en este worker (NULL si está libre)
+    int activa;               // 1 si la conexión está activa, 0 si se cerró
 };
 
 /* -------------------------- Mensajes ---------------------------------- */
