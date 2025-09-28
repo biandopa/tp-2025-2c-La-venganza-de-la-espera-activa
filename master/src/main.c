@@ -84,9 +84,9 @@ int main(const int argc, char* argv[]) {
         intervalo_aging_ms = tiempo_aging;  // variable global
         pthread_t aging_thread;
         pthread_create(&aging_thread, NULL, loop_aging, NULL);
-        log_info(logger, "## Aging activado cada %d ms", tiempo_aging);
+        log_debug(logger, "## Aging activado cada %d ms", tiempo_aging);
     } else {
-        log_info(logger, "## Aging desactivado");
+        log_debug(logger, "## Aging desactivado");
     }
 
     // Inicializar estado del Master
