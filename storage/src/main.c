@@ -1,27 +1,58 @@
+#include <pthread.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
+#include "../../utils/include/conexiones.h"
 #include <commons/config.h>
 #include <commons/log.h>
-#include "../../utils/include/conexiones.h"
+#include "../include/build.h"
 
 #define BACKLOG 10
-#define MAX_BUFFER 1024
 
-int main(int argc, char* argv[]) {
-    //Creará un servidor multihilo y quedará a la espera de las conexiones de los Workers.
+// Variable global para manejar las señales sobre el estado del Storage
+t_storage_estado* estado_global = NULL;
 
+void manejar_signal(const int signal) {
+    if (estado_global != NULL)
+    {
+        log_debug(estado_global->logger, "## Señal %d recibida, iniciando shutdown graceful...", signal);
+        estado_global->running = 0;
+        
+        // Cerrar socket servidor para interrumpir accept() bloqueante
+        if (estado_global->server_fd != -1) {
+            close(estado_global->server_fd);
+            estado_global->server_fd = -1;
+        }
+    }
+}
+
+int main(const int argc, char* argv[]) {
+    if (argc < 2) {
+        printf("Falta el argumento!! Este es: [archivo_config]\n");
+        return EXIT_FAILURE;
+    }
 
     // Leer config
     char config_file[256];
     snprintf(config_file, sizeof(config_file), "configs/%s", argv[1]);
 
     t_config* config = config_create(config_file);
+    if (config == NULL) {
+        printf("Error al leer archivo de configuración: %s\n", config_file);
+        return EXIT_FAILURE;
+    }
+    
     const int puerto_escucha = config_get_int_value(config, "PUERTO");
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
 
     // Logger
     t_log* logger = log_create("storage.log", "STORAGE", 1, log_level_from_string(log_level));
+    if (logger == NULL) {
+        printf("Error al crear el logger\n");
+        config_destroy(config);
+        return EXIT_FAILURE;
+    }
 
     // Socket servidor
     const int server_fd = crear_servidor(puerto_escucha, BACKLOG, logger);
@@ -35,33 +66,71 @@ int main(int argc, char* argv[]) {
     // Log obligatorio
     log_info(logger, "## Storage escuchando en puerto %d", puerto_escucha);
 
-    //Creará un servidor multihilo y quedará a la espera de las conexiones de los Workers.
+    // Inicializar estado del Storage
+    t_storage_estado* estado = inicializar_storage_estado(server_fd, logger);
+    if (estado == NULL) {
+        cerrar_socket(server_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    
+    // Configurar manejo de señales para cerrar adecuadamente el Storage
+    estado_global = estado;
+    signal(SIGINT, manejar_signal); // Ctrl+C
+    signal(SIGTERM, manejar_signal); // kill
 
-    // Aceptar conexión
-    const int cliente_fd = aceptar_conexion(server_fd, logger);
+    // Bucle principal para aceptar conexiones de Workers
+    while (estado->running) {
+        // Aceptar nueva conexión (bloqueante por la función accept)
+        const int cliente_fd = aceptar_conexion(server_fd, logger);
+        if (cliente_fd == -1) {
+            if (estado->running) {
+                log_error(logger, "Error al aceptar conexión de Worker");
+            }
+            continue;
+        }
 
-    // Recibir mensaje
-    char buffer[MAX_BUFFER];
-    recibir_mensaje(cliente_fd, buffer, sizeof(buffer), logger);
-    char worker_id[10];
-    int worker_activos = 0;
-    sscanf(buffer, "{worker_id:%9[^}]}", worker_id);
+        // Crear argumentos para el thread
+        t_thread_args* args = malloc(sizeof(t_thread_args));
+        if (args == NULL) {
+            log_error(logger, "Error al asignar memoria para argumentos del thread");
+            cerrar_socket(cliente_fd, logger);
+            continue;
+        }
+        
+        args->cliente_fd = cliente_fd;
+        args->estado = estado;
 
-    worker_activos++;
+        // Crear thread para manejar esta conexión específica
+        pthread_t nuevo_thread;
+        
+        // Configurar thread como detached para que se ejecute independientemente
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        
+        const int resultado = pthread_create(&nuevo_thread, &attr, manejar_conexion_worker, args);
+        pthread_attr_destroy(&attr);
+        
+        if (resultado != 0) {
+            log_error(logger, "Error al crear thread para nueva conexión (errno: %d)", resultado);
+            free(args);
+            cerrar_socket(cliente_fd, logger);
+            continue;
+        }
+        
+        log_debug(logger, "Nuevo thread creado para manejar conexión de Worker (FD: %d)", cliente_fd);
+    }
 
-    // Log obligatorio
-    log_info(logger, "##Se conecta el Worker  %s - Cantidad de Workers:  %d",worker_id, worker_activos );
+    log_debug(logger, "## Cerrando Storage...");
 
-
-    // Probamos mandar el "END" para que finalice
-    const char* mensaje_end = "END";
-    enviar_mensaje(cliente_fd, mensaje_end, logger);
-    log_debug(logger, "## Enviando al Query Control el mensaje de finalización: %s", mensaje_end);
-
-
-    // Cerrar
-    cerrar_socket(cliente_fd, logger);
+    // Cerrar socket servidor
     cerrar_socket(server_fd, logger);
+    
+    // Limpiar estado del Storage
+    destruir_storage_estado(estado);
+    
     config_destroy(config);
     log_destroy(logger);
 
