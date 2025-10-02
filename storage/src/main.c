@@ -126,7 +126,9 @@ int main(const int argc, char* argv[]) {
     log_debug(logger, "## Cerrando Storage...");
 
     // Cerrar socket servidor
-    cerrar_socket(server_fd, logger);
+    if (server_fd != -1) {
+        cerrar_socket(server_fd, logger);
+    }
     
     // Limpiar estado del Storage
     destruir_storage_estado(estado);
