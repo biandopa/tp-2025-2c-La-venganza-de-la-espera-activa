@@ -32,4 +32,30 @@ void* manejar_conexion_worker(void* arg);
  */
 void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* estado);
 
+/**
+ * @brief Identifica y valida que el cliente es un Worker válido
+ * @param cliente_fd File descriptor del cliente
+ * @param worker_id Buffer para almacenar el ID del worker
+ * @param logger Logger del sistema
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int identificar_worker(int cliente_fd, char* worker_id, t_log* logger);
+
+/**
+ * @brief Procesa una operación solicitada por un Worker
+ * @param solicitud Estructura con la solicitud de operación
+ * @param conexion Conexión del worker que solicita la operación
+ * @param estado Estado global del Storage
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker* conexion, const t_storage_estado* estado);
+
+/**
+ * @brief Parsea un mensaje recibido para extraer la operación solicitada
+ * @param mensaje Mensaje recibido del worker
+ * @param solicitud Estructura donde se almacenará la solicitud parseada
+ * @return 0 si es exitoso, -1 si hay error en el formato
+ */
+int parsear_solicitud_worker(const char* mensaje, t_solicitud_storage* solicitud);
+
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_BUILD_H

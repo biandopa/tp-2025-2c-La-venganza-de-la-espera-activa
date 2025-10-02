@@ -11,6 +11,32 @@ typedef struct t_mensaje_worker t_mensaje_worker;
 typedef struct t_storage_estado t_storage_estado;
 typedef struct t_thread_conexion_args t_thread_args;
 
+/* ----------------------- Operaciones del Storage ---------------------------------- */
+// Enum para las operaciones que puede solicitar un Worker al Storage
+typedef enum {
+    OP_CREATE,      // CREATE tabla:version
+    OP_TRUNCATE,    // TRUNCATE tabla:version tamaño
+    OP_WRITE,       // WRITE tabla:version posicion contenido
+    OP_FLUSH,       // FLUSH tabla:version
+    OP_COMMIT,      // COMMIT tabla:version
+    OP_READ,        // READ tabla:version posicion longitud
+    OP_TAG,         // TAG tabla:version_origen tabla:version_destino
+    OP_DELETE,      // DELETE tabla:version
+    OP_END,         // END
+    OP_UNKNOWN      // Operación no reconocida
+} t_storage_operation;
+
+// Estructura para una solicitud de operación del Storage
+typedef struct {
+    t_storage_operation operacion;
+    char tabla_version[64];     // Nombre de tabla:version (ej: "MATERIAS:BASE")
+    char parametros[256];       // Parámetros adicionales según la operación
+    int posicion;               // Para READ/WRITE (posición en el archivo)
+    int longitud;               // Para READ/TRUNCATE (longitud a leer o tamaño)
+    char contenido[512];        // Para WRITE (contenido a escribir)
+    char tag_destino[64];       // Para TAG (nombre del tag destino)
+} t_solicitud_storage;
+
 /* ----------------------- Conexiones ---------------------------------- */
 // Estructura para gestionar una conexión de Worker
 struct t_conexion_worker {
