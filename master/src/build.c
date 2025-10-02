@@ -143,8 +143,16 @@ void* manejar_conexion_cliente(void* arg) {
 
             recibir_mensaje_query_control(nueva_conexion, estado);
 
-            // Liberar memoria si la conexión ya no está activa
+            // Marcar conexión como inactiva y remover de la lista
             if (!nueva_conexion->activa) {
+                pthread_mutex_lock(&estado->mutex_conexiones_query);
+                for (int i = 0; i < list_size(estado->conexiones_activas_query); i++) {
+                    if (list_get(estado->conexiones_activas_query, i) == nueva_conexion) {
+                        list_remove(estado->conexiones_activas_query, i);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&estado->mutex_conexiones_query);
                 free(nueva_conexion);
             }
             break;
@@ -176,8 +184,16 @@ void* manejar_conexion_cliente(void* arg) {
 
             recibir_mensaje_worker(nueva_conexion, estado);
 
-            // Liberar memoria si la conexión ya no está activa
+            // Marcar conexión como inactiva y remover de la lista
             if (!nueva_conexion->activa) {
+                pthread_mutex_lock(&estado->mutex_conexiones_worker);
+                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
+                    if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
+                        list_remove(estado->conexiones_activas_worker, i);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
                 free(nueva_conexion);
             }
             break;
@@ -238,6 +254,9 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
 
     log_debug(estado->logger, "## Query ID %d en estado %s, esperando asignación de Worker",
               nueva_query->id, obtener_estado_query(nueva_query));
+
+    // Liberar memoria del mensaje ya que no lo necesitamos más
+    free(mensaje);
 
     /*// Asignar worker y cambiar estado a EXEC
     if (asignar_query_a_worker(nueva_query, worker_seleccionado, estado->logger) == 0)
@@ -307,11 +326,15 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_master_estado* estad
             } else {
                 log_error(estado->logger, "Error al recibir mensaje de Worker (FD: %d)", conexion->cliente_fd);
             }
-            break;
+            free(mensaje);
+            return (void*)-1;
         }
 
         // 1. Parsear el mensaje recibido
     }
+
+    // Liberar memoria del mensaje
+    free(mensaje);
 
     // Limpiar recursos de la conexión
     conexion->activa = 0;
