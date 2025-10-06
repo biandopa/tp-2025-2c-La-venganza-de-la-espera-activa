@@ -3,10 +3,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <unistd.h>
-#include "../../utils/include/conexiones.h"
 #include <commons/config.h>
 #include <commons/log.h>
+#include "../../utils/src/utils/conexiones.h"
 #include "../include/build.h"
+#include "../include/conexion_worker.h"
 
 #define BACKLOG 10
 
@@ -45,6 +46,9 @@ int main(const int argc, char* argv[]) {
     
     const int puerto_escucha = config_get_int_value(config, "PUERTO");
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
+    const char* mount_path = config_get_string_value(config, "PUNTO_MONTAJE");
+    const int fs_size = config_get_int_value(config, "FS_SIZE");
+    const int block_size = config_get_int_value(config, "BLOCK_SIZE");
 
     // Logger
     t_log* logger = log_create("storage.log", "STORAGE", 1, log_level_from_string(log_level));
@@ -67,7 +71,7 @@ int main(const int argc, char* argv[]) {
     log_info(logger, "## Storage escuchando en puerto %d", puerto_escucha);
 
     // Inicializar estado del Storage
-    t_storage_estado* estado = inicializar_storage_estado(server_fd, logger);
+    t_storage_estado* estado = inicializar_storage_estado(server_fd, logger, mount_path, fs_size, block_size);
     if (estado == NULL) {
         cerrar_socket(server_fd, logger);
         config_destroy(config);
@@ -75,14 +79,14 @@ int main(const int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
     
-    // Configurar manejo de señales para cerrar adecuadamente el Storage
+    // Configurar manejo de señales para terminar adecuadamente el Storage
     estado_global = estado;
     signal(SIGINT, manejar_signal); // Ctrl+C
     signal(SIGTERM, manejar_signal); // kill
 
     // Bucle principal para aceptar conexiones de Workers
     while (estado->running) {
-        // Aceptar nueva conexión (bloqueante por la función accept)
+        // Aceptar nueva conexión
         const int cliente_fd = aceptar_conexion(server_fd, logger);
         if (cliente_fd == -1) {
             if (estado->running) {
@@ -102,10 +106,9 @@ int main(const int argc, char* argv[]) {
         args->cliente_fd = cliente_fd;
         args->estado = estado;
 
-        // Crear thread para manejar esta conexión específica
         pthread_t nuevo_thread;
         
-        // Configurar thread como detached para que se ejecute independientemente
+        // Configurar thread como detached para que se ejecute en background
         pthread_attr_t attr;
         pthread_attr_init(&attr);
         pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
