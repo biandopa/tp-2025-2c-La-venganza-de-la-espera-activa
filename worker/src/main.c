@@ -26,6 +26,9 @@ int main(int argc, char* argv[]) {
     char* ip_storage = config_get_string_value(config, "IP_STORAGE");
     char* puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
     char* pathDeLosQueries = config_get_string_value(config, "PATH_SCRIPTS");
+    int tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
+
+
 
 
 
@@ -134,7 +137,12 @@ int main(int argc, char* argv[]) {
     //LOG OBLIGATORIO
     //Recepción de Query: “## Query <QUERY_ID>: Se recibe la Query. El path de operaciones es: <PATH_QUERY>”
 
-   t_query_worker* queryWorker = crear_query_worker(0 , 0, "/query1.txt");
+
+    crear_memoria_interna(tam_memoria, 16 );
+
+
+
+    t_query_worker* queryWorker = crear_query_worker(0 , 0, "/query1.txt");
 
     buscarPathDelQuery(logger,queryWorker,pathDeLosQueries);
 
@@ -146,6 +154,11 @@ int main(int argc, char* argv[]) {
     // Cerrar General
     config_destroy(config);
     log_destroy(logger);
+
+
+    /*// Liberar al final la memoria!!!!
+    free(memoria->memoria);
+    free(memoria);*/
 
     return EXIT_SUCCESS;
 }

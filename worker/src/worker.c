@@ -92,28 +92,70 @@ void buscarPathDelQuery(t_log* logger,t_query_worker* queryWorker, char* pathDeL
 }
 
 
-//CICLO INSTRUCCION 
-void cicloInstruccion(char** instrucciones,t_query_worker* queryWorker, t_log* logger){
+///INTEPRTAR INSTRUCCION (INSTRUCCION)
+void ejecutarInstruccion(t_log* logger, char* instruccion, t_query_worker* queryWorker) {
+    
+    log_info(logger, "## entre al worker.c2 %s",instruccion);
 
-    while(instrucciones){
-        ejecutarInstruccion(logger,instrucciones[queryWorker->pc], queryWorker);
-        queryWorker->pc++;
+    char comando[32];
+    sscanf(instruccion, "%31s", comando);
 
-        // Verificar interrupciones después de cada instrucción
+    if (strcmp(comando, "TAG") == 0) {
+        //Formato: TAG <NOMBRE_FILE_ORIGEN>:<TAG_ORIGEN> <NOMBRE_FILE_DESTINO>:<TAG_DESTINO>
 
+        char nombre_origen[64], tag_origen[64];
+        char nombre_destino[64], tag_destino[64];
+        sscanf(instruccion, "TAG %63[^:]:%63s %63[^:]:%63s", 
+            nombre_origen, tag_origen, nombre_destino, tag_destino);
+
+        enviar_tag_a_storage(nombre_origen, tag_origen, nombre_destino, tag_destino);
+    } else if (strcmp(comando, "COMMIT") == 0) {
+        //Formato: COMMIT <NOMBRE_FILE>:<TAG>
+        char nombre[64], tag[64];
+        sscanf(instruccion, "COMMIT %63[^:]:%63s", nombre, tag);
+
+    } else if (strcmp(comando, "FLUSH") == 0) {
+        //Formato: FLUSH <NOMBRE_FILE>:<TAG>
+        char nombre[64], tag[64];
+        sscanf(instruccion, "FLUSH %63[^:]:%63s", nombre, tag);
+
+    } else if (strcmp(comando, "DELETE") == 0) {
+        //Formato: DELETE <NOMBRE_FILE>:<TAG>
+       char nombre[64], tag[64];
+        sscanf(instruccion, "DELETE %63[^:]:%63s", nombre, tag);
+
+    } else if (strcmp(comando, "END") == 0) {
+        //Formato: END
+        log_debug(logger, "## Query %d ha finalizado.", queryWorker->pid);
+
+    } else if (strcmp(instruccion, "CREATE") == 0) {
+
+    } else if (strcmp(instruccion, "TRUNCATE") == 0) {
+        printf("Mostrando ayuda...\n");
+
+    } else if (strcmp(instruccion, "WRITE") == 0) {
+        printf("Opción no reconocida.\n");
+    } else if (strcmp(instruccion, "READ") == 0) {
+        printf("Opción no reconocida.\n");
+    }else {
+        log_debug(logger, "Instrucción no reconocida: %s", instruccion);
     }
 
-}
-// VA ITERANDO CADA INSTRUCCION  EN INTEPRTAR INSTRUCCION (INSTRUCCION)
-// DEBE CHECKEAR SI HAY ALGUNA INTERRUPCION
-
-
-
-//INTEPRTAR INSTRUCCION (INSTRUCCION)
-void ejecutarInstruccion(t_log* logger, char* instruccion, int queryId, t_query_worker* queryWorker){
-
-    log_info(logger, "## entre al worker.c2 %s",instruccion);
     //LOG OBLIGATORIO Instrucción realizada: “## Query <QUERY_ID>: - Instrucción realizada: <INSTRUCCIÓN>”
-
+    log_info(logger, "## Query %d: - Instrucción realizada: %s", queryWorker->pid, instruccion);
 
 }
+
+void enviar_tag_a_storage(const char* nombre_origen, const char* tag_origen, const char* nombre_destino, const char* tag_destino) {
+    // Por ahora solo mostramos por log, luego puedes implementar el envío real por socket
+    printf("[STORAGE] TAG: origen=%s:%s destino=%s:%s\n", nombre_origen, tag_origen, nombre_destino, tag_destino);
+
+    // Ejemplo de cómo sería si tuvieras una función de envío por socket:
+    // enviar_a_storage("TAG", nombre_origen, tag_origen, nombre_destino, tag_destino);
+}
+
+
+
+
+
+
