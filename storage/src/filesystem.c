@@ -1,4 +1,5 @@
 #include "../include/filesystem.h"
+#include <commons/log.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -17,7 +18,7 @@
 
 /* ----------------------- Inicialización del File System ---------------------------------- */
 
-t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, const int block_size, t_log* logger) {
+t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, const int block_size, const int fresh_start, t_log* logger) {
     t_filesystem* fs = malloc(sizeof(t_filesystem));
     if (fs == NULL) {
         log_error(logger, "Error al asignar memoria para el filesystem");
@@ -54,6 +55,17 @@ t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, 
         return NULL;
     }
 
+    if (fresh_start) {
+        log_debug(logger, "FRESH_START=TRUE - Formateando volumen para iniciar FS nuevo");
+        
+        // Formatear el volumen (eliminar archivos existentes excepto superblock.config)
+        if (formatear_volumen(fs, logger) != 0) {
+            log_error(logger, "Error al formatear volumen");
+            destruir_filesystem(fs, logger);
+            return NULL;
+        }
+    }
+
     // Inicializar componentes del FS
     if (inicializar_superblock(fs, fs_size, block_size, logger) != 0) {
         log_error(logger, "Error al inicializar superblock");
@@ -83,6 +95,15 @@ t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, 
         log_error(logger, "Error al crear directorio de archivos");
         destruir_filesystem(fs, logger);
         return NULL;
+    }
+
+    // Si es fresh start, crear el archivo initial_file con tag BASE
+    if (fresh_start) {
+        if (crear_archivo_inicial(fs, logger) != 0) {
+            log_error(logger, "Error al crear archivo inicial");
+            destruir_filesystem(fs, logger);
+            return NULL;
+        }
     }
 
     log_info(logger, "File System inicializado exitosamente en: %s", mount_path);
@@ -276,11 +297,14 @@ int sincronizar_bitmap(t_filesystem* fs) {
 int inicializar_hash_index(t_filesystem* fs, t_log* logger) {
     // Crear o cargar archivo hash index.
     // Usamos las funciones de commons config para manejar el archivo de tipo clave-valor.
-    fs->hash_index = config_create(fs->hash_index_path);
-    if (fs->hash_index == NULL) {
-        log_error(logger, "Error al inicializar hash index: %s", fs->hash_index_path);
+    
+    // Crear el archivo vacío si no existe
+    FILE* file = fopen(fs->hash_index_path, "w");
+    if (file == NULL) {
+        log_error(logger, "Error al crear archivo hash index: %s", fs->hash_index_path);
         return -1;
     }
+    fclose(file);
 
     log_debug(logger, "Hash index inicializado: %s", fs->hash_index_path);
     return 0;
@@ -453,9 +477,17 @@ int crear_archivo_fs(t_filesystem* fs, const char* file_name, const char* tag_na
     // Crear archivo de metadatos inicial si no existe
     snprintf(metadata_path, sizeof(metadata_path), "%s/metadata.config", tag_dir);
     if (access(metadata_path, F_OK) != 0) {
+        // Crear el archivo vacío primero
+        FILE* file = fopen(metadata_path, "w");
+        if (file == NULL) {
+            log_error(logger, "Error al crear archivo de metadatos: %s", metadata_path);
+            return -1;
+        }
+        fclose(file);
+        
         t_config* metadata_config = config_create(metadata_path);
         if (metadata_config == NULL) {
-            log_error(logger, "Error al crear archivo de metadatos: %s", metadata_path);
+            log_error(logger, "Error al inicializar archivo de metadatos: %s", metadata_path);
             return -1;
         }
 
@@ -473,6 +505,12 @@ int crear_archivo_fs(t_filesystem* fs, const char* file_name, const char* tag_na
 t_file_metadata* cargar_metadatos_archivo(t_filesystem* fs, const char* file_name, const char* tag_name, t_log* logger) {
     char metadata_path[512];
     snprintf(metadata_path, sizeof(metadata_path), "%s/%s/%s/metadata.config", fs->files_path, file_name, tag_name);
+
+    // Verificar que el archivo existe
+    if (access(metadata_path, F_OK) != 0) {
+        log_error(logger, "Archivo de metadatos no encontrado: %s", metadata_path);
+        return NULL;
+    }
 
     t_config* config = config_create(metadata_path);
     if (config == NULL) {
@@ -523,6 +561,14 @@ int guardar_metadatos_archivo(t_filesystem* fs, t_file_metadata* metadata, t_log
     char metadata_path[512];
     snprintf(metadata_path, sizeof(metadata_path), "%s/%s/%s/metadata.config", 
              fs->files_path, metadata->file_name, metadata->tag_name);
+
+    // Crear el archivo vacío si no existe
+    FILE* file = fopen(metadata_path, "w");
+    if (file == NULL) {
+        log_error(logger, "Error al crear archivo de metadatos para escritura: %s", metadata_path);
+        return -1;
+    }
+    fclose(file);
 
     t_config* config = config_create(metadata_path);
     if (config == NULL) {
@@ -594,4 +640,138 @@ void destruir_metadatos_archivo(t_file_metadata* metadata) {
     }
 
     free(metadata);
+}
+
+/* ----------------------- Funciones de Inicialización FRESH START ---------------------------------- */
+
+int formatear_volumen(t_filesystem* fs, t_log* logger) {
+    log_debug(logger, "Iniciando formateo del volumen en: %s", fs->mount_path);
+    
+    // Eliminar directorio de archivos si existe
+    if (access(fs->files_path, F_OK) == 0) {
+        char command[512];
+        // Mamita que peligro
+        snprintf(command, sizeof(command), "rm -rf %s", fs->files_path);
+        if (system(command) != 0) {
+            log_error(logger, "Error al eliminar directorio de archivos: %s", fs->files_path);
+            return -1;
+        }
+        log_debug(logger, "Directorio de archivos eliminado: %s", fs->files_path);
+    }
+    
+    // Eliminar directorio de bloques físicos si existe
+    if (access(fs->physical_blocks_path, F_OK) == 0) {
+        char command[512];
+        snprintf(command, sizeof(command), "rm -rf %s", fs->physical_blocks_path);
+        if (system(command) != 0) {
+            log_error(logger, "Error al eliminar directorio de bloques físicos: %s", fs->physical_blocks_path);
+            return -1;
+        }
+        log_debug(logger, "Directorio de bloques físicos eliminado: %s", fs->physical_blocks_path);
+    }
+    
+    // Eliminar archivo bitmap si existe
+    if (access(fs->bitmap_path, F_OK) == 0) {
+        if (unlink(fs->bitmap_path) != 0) {
+            log_error(logger, "Error al eliminar archivo bitmap: %s", fs->bitmap_path);
+            return -1;
+        }
+        log_debug(logger, "Archivo bitmap eliminado: %s", fs->bitmap_path);
+    }
+    
+    // Eliminar archivo hash index si existe
+    if (access(fs->hash_index_path, F_OK) == 0) {
+        if (unlink(fs->hash_index_path) != 0) {
+            log_error(logger, "Error al eliminar archivo hash index: %s", fs->hash_index_path);
+            return -1;
+        }
+        log_debug(logger, "Archivo hash index eliminado: %s", fs->hash_index_path);
+    }
+    
+    log_debug(logger, "Volumen formateado exitosamente");
+    return 0;
+}
+
+int crear_archivo_inicial(t_filesystem* fs, t_log* logger) {
+    log_debug(logger, "Creando archivo inicial 'initial_file' con tag 'BASE'");
+    
+    // Crear el archivo initial_file con tag BASE
+    if (crear_archivo_fs(fs, "initial_file", "BASE", logger) != 0) {
+        log_error(logger, "Error al crear estructura del archivo initial_file");
+        return -1;
+    }
+    
+    // Crear metadatos para el archivo inicial
+    t_file_metadata* metadata = malloc(sizeof(t_file_metadata));
+    if (metadata == NULL) {
+        log_error(logger, "Error al asignar memoria para metadatos del archivo inicial");
+        return -1;
+    }
+    
+    // Configurar metadatos
+    metadata->tamaño = fs->superblock->block_size; // Un bloque completo
+    metadata->estado = ESTADO_COMMITED; // El archivo inicial está commiteado
+    strcpy(metadata->file_name, "initial_file");
+    strcpy(metadata->tag_name, "BASE");
+    
+    // Crear lista de bloques con el bloque 0
+    metadata->blocks = list_create();
+    int* block_0 = malloc(sizeof(int));
+    *block_0 = 0;
+    list_add(metadata->blocks, block_0);
+    
+    // Marcar el bloque 0 como ocupado en el bitmap
+    if (marcar_bloque_ocupado(fs, 0) != 0) {
+        log_error(logger, "Error al marcar bloque 0 como ocupado");
+        destruir_metadatos_archivo(metadata);
+        return -1;
+    }
+    
+    // Crear el bloque físico 0 con contenido de ceros
+    char* contenido_ceros = calloc(fs->superblock->block_size, sizeof(char));
+    if (contenido_ceros == NULL) {
+        log_error(logger, "Error al asignar memoria para contenido de ceros");
+        destruir_metadatos_archivo(metadata);
+        return -1;
+    }
+    
+    // Llenar con caracteres '0' en lugar de null bytes
+    memset(contenido_ceros, '0', fs->superblock->block_size);
+    
+    if (escribir_bloque_fisico(fs, 0, contenido_ceros, fs->superblock->block_size, logger) != 0) {
+        log_error(logger, "Error al escribir bloque físico 0");
+        free(contenido_ceros);
+        destruir_metadatos_archivo(metadata);
+        return -1;
+    }
+    
+    free(contenido_ceros);
+    
+    // Guardar metadatos del archivo
+    if (guardar_metadatos_archivo(fs, metadata, logger) != 0) {
+        log_error(logger, "Error al guardar metadatos del archivo inicial");
+        destruir_metadatos_archivo(metadata);
+        return -1;
+    }
+    
+    // Crear hard links lógicos
+    if (crear_hard_links_logicos(fs, metadata, logger) != 0) {
+        log_error(logger, "Error al crear hard links lógicos para archivo inicial");
+        destruir_metadatos_archivo(metadata);
+        return -1;
+    }
+    
+    // Liberar metadatos
+    destruir_metadatos_archivo(metadata);
+    
+    log_debug(logger, "Archivo inicial 'initial_file:BASE' creado exitosamente con bloque físico 0");
+    return 0;
+}
+
+int es_archivo_inicial_protegido(const char* file_name, const char* tag_name) {
+    if (file_name == NULL || tag_name == NULL) {
+        return 0;
+    }
+    
+    return (strcmp(file_name, "initial_file") == 0 && strcmp(tag_name, "BASE") == 0);
 }

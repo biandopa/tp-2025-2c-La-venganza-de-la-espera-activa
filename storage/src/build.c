@@ -4,10 +4,10 @@
 #include <string.h>
 #include <commons/log.h>
 #include <commons/collections/list.h>
-#include "../../utils/src/utils/conexiones.h"
+#include "../../utils/include/conexiones.h"
 #include "../include/filesystem.h"
 
-t_storage_estado* inicializar_storage_estado(const int server_fd, t_log* logger, const char* mount_path, const int fs_size, const int block_size) {
+t_storage_estado* inicializar_storage_estado(const int server_fd, t_log* logger, const char* mount_path, const int fs_size, const int block_size, const int fresh_start) {
     t_storage_estado* estado = malloc(sizeof(t_storage_estado));
     if (estado == NULL) {
         log_error(logger, "Error al asignar memoria para el estado del Storage");
@@ -32,7 +32,7 @@ t_storage_estado* inicializar_storage_estado(const int server_fd, t_log* logger,
     }
 
     // Inicializar File System
-    estado->fs = inicializar_filesystem(mount_path, fs_size, block_size, logger);
+    estado->fs = inicializar_filesystem(mount_path, fs_size, block_size, fresh_start, logger);
     if (estado->fs == NULL) {
         log_error(logger, "Error al inicializar File System");
         list_destroy(estado->conexiones_activas_worker);

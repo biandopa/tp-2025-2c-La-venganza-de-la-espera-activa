@@ -4,7 +4,7 @@
 #include <string.h>
 #include <commons/log.h>
 #include <commons/collections/list.h>
-#include "../../utils/src/utils/conexiones.h"
+#include "../../utils/include/conexiones.h"
 #include "../include/build.h"
 
 // Función auxiliar para mapear strings a operaciones

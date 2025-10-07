@@ -2,10 +2,11 @@
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <commons/config.h>
 #include <commons/log.h>
-#include "../../utils/src/utils/conexiones.h"
+#include "../../utils/include/conexiones.h"
 #include "../include/build.h"
 #include "../include/conexion_worker.h"
 
@@ -49,6 +50,10 @@ int main(const int argc, char* argv[]) {
     const char* mount_path = config_get_string_value(config, "PUNTO_MONTAJE");
     const int fs_size = config_get_int_value(config, "FS_SIZE");
     const int block_size = config_get_int_value(config, "BLOCK_SIZE");
+    const char* fresh_start_str = config_get_string_value(config, "FRESH_START");
+
+    // Setear el valor como entero (1=TRUE, 0=FALSE)
+    const int fresh_start = (fresh_start_str != NULL && strcmp(fresh_start_str, "TRUE") == 0) ? 1 : 0;
 
     // Logger
     t_log* logger = log_create("storage.log", "STORAGE", 1, log_level_from_string(log_level));
@@ -71,7 +76,7 @@ int main(const int argc, char* argv[]) {
     log_info(logger, "## Storage escuchando en puerto %d", puerto_escucha);
 
     // Inicializar estado del Storage
-    t_storage_estado* estado = inicializar_storage_estado(server_fd, logger, mount_path, fs_size, block_size);
+    t_storage_estado* estado = inicializar_storage_estado(server_fd, logger, mount_path, fs_size, block_size, fresh_start);
     if (estado == NULL) {
         cerrar_socket(server_fd, logger);
         config_destroy(config);

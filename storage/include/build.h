@@ -10,9 +10,10 @@
  * @param mount_path Ruta de montaje del File System
  * @param fs_size Tamaño del File System en bytes
  * @param block_size Tamaño de cada bloque en bytes
+ * @param fresh_start Indica si se debe formatear el volumen (1=TRUE, 0=FALSE)
  * @return Puntero al estado inicializado
  */
-t_storage_estado* inicializar_storage_estado(int server_fd, t_log* logger, const char* mount_path, int fs_size, int block_size);
+t_storage_estado* inicializar_storage_estado(int server_fd, t_log* logger, const char* mount_path, int fs_size, int block_size, int fresh_start);
 
 /**
  * @brief Limpia y libera recursos del estado del Storage

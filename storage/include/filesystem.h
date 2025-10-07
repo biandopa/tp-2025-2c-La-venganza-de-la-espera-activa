@@ -10,10 +10,11 @@
  * @param mount_path Ruta de montaje del FS
  * @param fs_size Tamaño del File System en bytes
  * @param block_size Tamaño de cada bloque en bytes
+ * @param fresh_start Indica si se debe formatear el volumen (1=TRUE, 0=FALSE)
  * @param logger Logger del sistema
  * @return Puntero al filesystem inicializado o NULL si hay error
  */
-t_filesystem* inicializar_filesystem(const char* mount_path, int fs_size, int block_size, t_log* logger);
+t_filesystem* inicializar_filesystem(const char* mount_path, int fs_size, int block_size, int fresh_start, t_log* logger);
 
 /**
  * @brief Destruye y libera recursos del File System
@@ -21,6 +22,30 @@ t_filesystem* inicializar_filesystem(const char* mount_path, int fs_size, int bl
  * @param logger Logger del sistema
  */
 void destruir_filesystem(t_filesystem* fs, t_log* logger);
+
+/**
+ * @brief Formatea el volumen eliminando archivos existentes excepto superblock.config
+ * @param fs Puntero al filesystem
+ * @param logger Logger del sistema
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int formatear_volumen(t_filesystem* fs, t_log* logger);
+
+/**
+ * @brief Crea el archivo inicial "initial_file" con tag "BASE"
+ * @param fs Puntero al filesystem
+ * @param logger Logger del sistema
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int crear_archivo_inicial(t_filesystem* fs, t_log* logger);
+
+/**
+ * @brief Verifica si un archivo es el archivo inicial protegido
+ * @param file_name Nombre del archivo
+ * @param tag_name Nombre del tag
+ * @return 1 si es el archivo inicial protegido, 0 si no
+ */
+int es_archivo_inicial_protegido(const char* file_name, const char* tag_name);
 
 /* ----------------------- Manejo del Superbloque ---------------------------------- */
 
