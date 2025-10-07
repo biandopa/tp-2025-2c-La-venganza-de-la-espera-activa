@@ -16,6 +16,9 @@
 #include <sys/stat.h>
 #include "../include/tipos.h"
 
+// Constante para el tamaño máximo de las rutas de archivos
+#define MAX_PATH_SIZE 1024
+
 /* ----------------------- Inicialización del File System ---------------------------------- */
 
 t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, const int block_size, const int fresh_start, t_log* logger) {
@@ -106,8 +109,8 @@ t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, 
         }
     }
 
-    log_info(logger, "File System inicializado exitosamente en: %s", mount_path);
-    log_info(logger, "FS_SIZE: %d bytes, BLOCK_SIZE: %d bytes, TOTAL_BLOCKS: %d", 
+    log_debug(logger, "File System inicializado exitosamente en: %s", mount_path);
+    log_debug(logger, "FS_SIZE: %d bytes, BLOCK_SIZE: %d bytes, TOTAL_BLOCKS: %d",
              fs->superblock->fs_size, fs->superblock->block_size, fs->superblock->total_blocks);
 
     return fs;
@@ -183,7 +186,7 @@ int inicializar_superblock(t_filesystem* fs, const int fs_size, const int block_
     fprintf(file, "BLOCK_SIZE=%d\n", fs->superblock->block_size);
     fclose(file);
 
-    log_info(logger, "Superblock inicializado con FS_SIZE=%d, BLOCK_SIZE=%d", 
+    log_debug(logger, "Superblock inicializado con FS_SIZE=%d, BLOCK_SIZE=%d",
              fs->superblock->fs_size, fs->superblock->block_size);
 
     return 0;
@@ -365,7 +368,7 @@ int crear_directorio_bloques_fisicos(t_filesystem* fs, t_log* logger) {
 }
 
 int escribir_bloque_fisico(t_filesystem* fs, const int block_num, const void* contenido, const size_t tamaño, t_log* logger) {
-    char block_path[512];
+    char block_path[1024];
     snprintf(block_path, sizeof(block_path), "%s/block%04d.dat", fs->physical_blocks_path, block_num);
 
     // Abrir o crear archivo del bloque
@@ -410,7 +413,7 @@ int escribir_bloque_fisico(t_filesystem* fs, const int block_num, const void* co
 }
 
 int leer_bloque_fisico(t_filesystem* fs, int block_num, void* buffer, const size_t tamaño, t_log* logger) {
-    char block_path[512];
+    char block_path[1024];
     snprintf(block_path, sizeof(block_path), "%s/block%04d.dat", fs->physical_blocks_path, block_num);
 
     const int fd = open(block_path, O_RDONLY);
@@ -451,7 +454,7 @@ int crear_directorio_archivos(t_filesystem* fs, t_log* logger) {
 }
 
 int crear_archivo_fs(t_filesystem* fs, const char* file_name, const char* tag_name, t_log* logger) {
-    char file_dir[512], tag_dir[512], metadata_path[512], logical_blocks_dir[512];
+    char file_dir[MAX_PATH_SIZE], tag_dir[MAX_PATH_SIZE], metadata_path[MAX_PATH_SIZE], logical_blocks_dir[MAX_PATH_SIZE];
     
     // Crear directorio del archivo
     snprintf(file_dir, sizeof(file_dir), "%s/%s", fs->files_path, file_name);
@@ -503,7 +506,7 @@ int crear_archivo_fs(t_filesystem* fs, const char* file_name, const char* tag_na
 }
 
 t_file_metadata* cargar_metadatos_archivo(t_filesystem* fs, const char* file_name, const char* tag_name, t_log* logger) {
-    char metadata_path[512];
+    char metadata_path[MAX_PATH_SIZE];
     snprintf(metadata_path, sizeof(metadata_path), "%s/%s/%s/metadata.config", fs->files_path, file_name, tag_name);
 
     // Verificar que el archivo existe
@@ -558,9 +561,9 @@ t_file_metadata* cargar_metadatos_archivo(t_filesystem* fs, const char* file_nam
 }
 
 int guardar_metadatos_archivo(t_filesystem* fs, t_file_metadata* metadata, t_log* logger) {
-    char metadata_path[512];
+    char metadata_path[MAX_PATH_SIZE];
     snprintf(metadata_path, sizeof(metadata_path), "%s/%s/%s/metadata.config", 
-             fs->files_path, metadata->file_name, metadata->tag_name);
+    fs->files_path, metadata->file_name, metadata->tag_name);
 
     // Crear el archivo vacío si no existe
     FILE* file = fopen(metadata_path, "w");
@@ -604,15 +607,16 @@ int guardar_metadatos_archivo(t_filesystem* fs, t_file_metadata* metadata, t_log
 }
 
 int crear_hard_links_logicos(t_filesystem* fs, t_file_metadata* metadata, t_log* logger) {
-    char logical_blocks_dir[512];
+    char logical_blocks_dir[MAX_PATH_SIZE];
     snprintf(logical_blocks_dir, sizeof(logical_blocks_dir), "%s/%s/%s/logical_blocks", 
              fs->files_path, metadata->file_name, metadata->tag_name);
 
     for (int i = 0; i < list_size(metadata->blocks); i++) {
         const int* block_num = list_get(metadata->blocks, i);
         
-        char physical_path[512], logical_path[512];
+        char physical_path[MAX_PATH_SIZE], logical_path[MAX_PATH_SIZE];
         snprintf(physical_path, sizeof(physical_path), "%s/block%04d.dat", fs->physical_blocks_path, *block_num);
+        
         snprintf(logical_path, sizeof(logical_path), "%s/%06d.dat", logical_blocks_dir, i);
 
         // Eliminar link existente si existe
@@ -649,7 +653,7 @@ int formatear_volumen(t_filesystem* fs, t_log* logger) {
     
     // Eliminar directorio de archivos si existe
     if (access(fs->files_path, F_OK) == 0) {
-        char command[512];
+        char command[1024];
         // Mamita que peligro
         snprintf(command, sizeof(command), "rm -rf %s", fs->files_path);
         if (system(command) != 0) {
@@ -661,7 +665,7 @@ int formatear_volumen(t_filesystem* fs, t_log* logger) {
     
     // Eliminar directorio de bloques físicos si existe
     if (access(fs->physical_blocks_path, F_OK) == 0) {
-        char command[512];
+        char command[1024];
         snprintf(command, sizeof(command), "rm -rf %s", fs->physical_blocks_path);
         if (system(command) != 0) {
             log_error(logger, "Error al eliminar directorio de bloques físicos: %s", fs->physical_blocks_path);
