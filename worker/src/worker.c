@@ -6,6 +6,7 @@
 #include <commons/log.h>
 #include <commons/config.h>
 #include <utils/conexiones.h>
+#include "memoria.h"
 
 
 t_query_worker* crear_query_worker(int pid, int pc, char* archivo_query) {
@@ -38,7 +39,7 @@ De ahí en más, se deberán ejecutar una por una las instrucciones, respetando 
 
 //Basicamente busca el pathDelQuery y lo deja disponibilizado para usar
 //Inicia el ciclo de instruccion
-void buscarPathDelQuery(t_log* logger,t_query_worker* queryWorker, char* pathDeLosQueries)
+void buscarPathDelQuery(t_log* logger,int storage_fd,t_query_worker* queryWorker, char* pathDeLosQueries)
 {
     log_info(logger, "## entre al worker.c");
 
@@ -80,7 +81,7 @@ void buscarPathDelQuery(t_log* logger,t_query_worker* queryWorker, char* pathDeL
     log_info(logger, "## entre al worker.c2 %s",instrucciones[5]);
 
 
-    cicloInstruccion(instrucciones, queryWorker,logger);
+    cicloInstruccion(instrucciones,storage_fd, queryWorker,logger);
     //free(linea);
     //fclose(archivo);
 
@@ -92,8 +93,25 @@ void buscarPathDelQuery(t_log* logger,t_query_worker* queryWorker, char* pathDeL
 }
 
 
-///INTEPRTAR INSTRUCCION (INSTRUCCION)
-void ejecutarInstruccion(t_log* logger, char* instruccion, t_query_worker* queryWorker) {
+//CICLO INSTRUCCION 
+void cicloInstruccion(char** instrucciones,int storage_fd,t_query_worker* queryWorker, t_log* logger){
+
+    while(instrucciones){
+        ejecutarInstruccion(logger,storage_fd,instrucciones[queryWorker->pc], queryWorker);
+        queryWorker->pc++;
+
+        // Verificar interrupciones después de cada instrucción
+
+    }
+
+}
+// VA ITERANDO CADA INSTRUCCION  EN INTEPRTAR INSTRUCCION (INSTRUCCION)
+// DEBE CHECKEAR SI HAY ALGUNA INTERRUPCION
+
+
+
+//INTEPRTAR INSTRUCCION (INSTRUCCION)
+void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_query_worker* queryWorker) {
     
     log_info(logger, "## entre al worker.c2 %s",instruccion);
 
@@ -108,22 +126,28 @@ void ejecutarInstruccion(t_log* logger, char* instruccion, t_query_worker* query
         sscanf(instruccion, "TAG %63[^:]:%63s %63[^:]:%63s", 
             nombre_origen, tag_origen, nombre_destino, tag_destino);
 
-        enviar_tag_a_storage(nombre_origen, tag_origen, nombre_destino, tag_destino);
+        enviar_tag(storage_fd, nombre_origen, tag_origen, nombre_destino, tag_destino, logger);
     } else if (strcmp(comando, "COMMIT") == 0) {
         //Formato: COMMIT <NOMBRE_FILE>:<TAG>
         char nombre[64], tag[64];
         sscanf(instruccion, "COMMIT %63[^:]:%63s", nombre, tag);
 
+        // Primero hacer flush
+        ejecutar_flush(storage_fd, nombre, tag, logger);
+
+        enviar_commit(storage_fd, nombre, tag, logger);
     } else if (strcmp(comando, "FLUSH") == 0) {
         //Formato: FLUSH <NOMBRE_FILE>:<TAG>
         char nombre[64], tag[64];
         sscanf(instruccion, "FLUSH %63[^:]:%63s", nombre, tag);
 
+        ejecutar_flush(storage_fd, nombre, tag, logger);
     } else if (strcmp(comando, "DELETE") == 0) {
         //Formato: DELETE <NOMBRE_FILE>:<TAG>
        char nombre[64], tag[64];
         sscanf(instruccion, "DELETE %63[^:]:%63s", nombre, tag);
 
+       enviar_delete(storage_fd, nombre, tag, logger);
     } else if (strcmp(comando, "END") == 0) {
         //Formato: END
         log_debug(logger, "## Query %d ha finalizado.", queryWorker->pid);
@@ -146,16 +170,24 @@ void ejecutarInstruccion(t_log* logger, char* instruccion, t_query_worker* query
 
 }
 
-void enviar_tag_a_storage(const char* nombre_origen, const char* tag_origen, const char* nombre_destino, const char* tag_destino) {
-    // Por ahora solo mostramos por log, luego puedes implementar el envío real por socket
-    printf("[STORAGE] TAG: origen=%s:%s destino=%s:%s\n", nombre_origen, tag_origen, nombre_destino, tag_destino);
-
-    // Ejemplo de cómo sería si tuvieras una función de envío por socket:
-    // enviar_a_storage("TAG", nombre_origen, tag_origen, nombre_destino, tag_destino);
+void enviar_tag(int storage_fd,
+                          const char* nombre_origen, const char* tag_origen,
+                          const char* nombre_destino, const char* tag_destino, t_log* logger) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "TAG %s:%s %s:%s", nombre_origen, tag_origen, nombre_destino, tag_destino);
+    enviar_mensaje(storage_fd, mensaje, logger);
 }
 
+void enviar_commit(int storage_fd,
+                             const char* nombre, const char* tag, t_log* logger) {
+    char mensaje[128];
+    snprintf(mensaje, sizeof(mensaje), "COMMIT %s:%s", nombre, tag);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
 
-
-
-
-
+void enviar_delete(int storage_fd,
+                             const char* nombre, const char* tag, t_log* logger) {
+    char mensaje[128];
+    snprintf(mensaje, sizeof(mensaje), "DELETE %s:%s", nombre, tag);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}

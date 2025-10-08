@@ -4,6 +4,7 @@
 #include <commons/config.h>
 #include <commons/log.h>
 #include <utils/conexiones.h>
+#include "memoria.h"
 
 #define BACKLOG 10
 #define MAX_BUFFER 1024
@@ -60,6 +61,7 @@ int main(int argc, char* argv[]) {
 
 
     // Cerrar
+    atender_worker_mock(cliente_fd, logger);
     cerrar_socket(cliente_fd, logger);
     cerrar_socket(server_fd, logger);
     config_destroy(config);
