@@ -7,13 +7,8 @@
 #include <commons/config.h>
 #include <utils/conexiones.h>
 
-typedef struct {
-    void* memoria;  //
-    int cant_paginas_libres;  // Cantidad total de páginas libres
-    bool* bitmap_libres;     
-} MemoriaInterna;
 
-void crear_memoria_interna(int tam_memoria, int tam_pagina) {
+MemoriaInterna* crear_memoria_interna(int tam_memoria, int tam_pagina) {
     MemoriaInterna* mem = malloc(sizeof(MemoriaInterna));
     if (!mem) {
         perror("Error al reservar estructura de MemoriaInterna");
@@ -39,6 +34,7 @@ void crear_memoria_interna(int tam_memoria, int tam_pagina) {
         exit(EXIT_FAILURE);
     }
 
+    mem->tam_pagina = tam_pagina;
     // Inicializo todas las páginas como libres (false)
     for (int i = 0; i < mem->cant_paginas_libres; i++) {
         mem->bitmap_libres[i] = false;
@@ -48,33 +44,48 @@ void crear_memoria_interna(int tam_memoria, int tam_pagina) {
     return mem;
 }
 
-typedef struct {
-    int numero_pagina;    // número de página lógica (dentro del archivo)
-    int bloque;           // número de marco (posición en memoria física)
-} EntradaPagina;
 
-typedef struct {
-    char* file_tag;       // Ej: "archivo1:etiquetaA"
-    t_list* paginas;      // Lista de EntradaPagina*
-} TablaDePaginas;
-
-//FUNCION DE BUSCAR
-/* REVISAR!!
-bool bloque_pertenece_a_filetag(char* file_tag, int bloque) {
-    TablaDePaginas* tabla = dictionary_get(tablas_por_filetag, file_tag);
+bool paginas_presentes_en_tabla(MemoriaInterna* mem, char* file_tag, int* paginas, int cantidad_paginas) {
+    // Obtener la tabla correspondiente a ese file_tag
+    TablaDePaginas* tabla = dictionary_get(mem->tabla_de_paginas, file_tag);
     if (tabla == NULL) {
-        // No existe esa tabla
-        return false;
+        return false; // No existe esa tabla → no hay ninguna página
     }
 
-    for (int i = 0; i < list_size(tabla->paginas); i++) {
-        EntradaPagina* entrada = list_get(tabla->paginas, i);
-        if (entrada->bloque == bloque) {
-            return true; // El bloque está presente en esta tabla
+    // Verificamos cada número de página del array
+    for (int i = 0; i < cantidad_paginas; i++) {
+        int nro_pag = paginas[i];
+        bool encontrada = false;
+
+        // Buscar si esa página está en la lista de la tabla
+        for (int j = 0; j < list_size(tabla->paginas); j++) {
+            EntradaPagina* entrada = list_get(tabla->paginas, j);
+            if (entrada->numero_pagina == nro_pag) {
+                encontrada = true;
+                break;
+            }
+        }
+
+        if (!encontrada) {
+            return false; // Si una falta, devolvemos false directamente
         }
     }
 
-    return false; // No lo encontró
+    // Si todas se encontraron
+    return true;
 }
-*/
 //Funcion de PONER TODO EN CERO
+
+t_list* obtener_paginas_y_bloques(MemoriaInterna* mem, const char* file_tag) {
+    TablaDePaginas* tabla = dictionary_get(mem->tabla_de_paginas, file_tag);
+    if (tabla == NULL) return NULL;
+
+    t_list* resultado = list_create();
+
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        EntradaPagina* entrada = list_get(tabla->paginas, i);
+        list_add(resultado, entrada);
+    }
+
+    return resultado;
+}

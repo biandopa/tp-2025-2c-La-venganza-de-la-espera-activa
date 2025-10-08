@@ -7,6 +7,23 @@
 #include <utils/conexiones.h>
 #include "worker.h"
 
+typedef struct {
+    void* memoria;  //
+    int cant_paginas_libres;  // Cantidad total de páginas libres
+    bool* bitmap_libres;    
+    TablaDePaginas* tabla_de_paginas; 
+} MemoriaInterna;
+
+typedef struct {
+    int numero_pagina;    // número de página lógica (dentro del archivo)
+    int bloque;           // número de marco (posición en memoria física)
+} EntradaPagina;
+
+typedef struct {
+    char* file_tag;       // Ej: "archivo1:etiquetaA"
+    t_list* paginas;      // Lista de EntradaPagina*
+} TablaDePaginas;
+
 int main(int argc, char* argv[]) {
     if (argc < 3) {
         printf("Faltan argumentos!! Estos son: [archivo_config] [ID Worker]");
@@ -138,13 +155,15 @@ int main(int argc, char* argv[]) {
     //Recepción de Query: “## Query <QUERY_ID>: Se recibe la Query. El path de operaciones es: <PATH_QUERY>”
 
 
-    crear_memoria_interna(tam_memoria, 16 );
+    MemoriaInterna* memoria =  crear_memoria_interna(tam_memoria, 16 );
 
 
 
     t_query_worker* queryWorker = crear_query_worker(0 , 0, "/query1.txt");
 
-    buscarPathDelQuery(logger,queryWorker,pathDeLosQueries);
+    //comentar el storage_fd xq esta mas arriba!!!
+    const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
+    buscarPathDelQuery(logger,storage_fd,queryWorker,pathDeLosQueries, memoria);
 
 
     // Cerrar Socket de Storage

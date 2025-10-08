@@ -39,7 +39,7 @@ De ahí en más, se deberán ejecutar una por una las instrucciones, respetando 
 
 //Basicamente busca el pathDelQuery y lo deja disponibilizado para usar
 //Inicia el ciclo de instruccion
-void buscarPathDelQuery(t_log* logger,int storage_fd,t_query_worker* queryWorker, char* pathDeLosQueries)
+void buscarPathDelQuery(t_log* logger,int storage_fd,t_query_worker* queryWorker, char* pathDeLosQueries,MemoriaInterna* mem)
 {
     log_info(logger, "## entre al worker.c");
 
@@ -81,7 +81,7 @@ void buscarPathDelQuery(t_log* logger,int storage_fd,t_query_worker* queryWorker
     log_info(logger, "## entre al worker.c2 %s",instrucciones[5]);
 
 
-    cicloInstruccion(instrucciones,storage_fd, queryWorker,logger);
+    cicloInstruccion(instrucciones,storage_fd, queryWorker,logger, mem);
     //free(linea);
     //fclose(archivo);
 
@@ -94,10 +94,10 @@ void buscarPathDelQuery(t_log* logger,int storage_fd,t_query_worker* queryWorker
 
 
 //CICLO INSTRUCCION 
-void cicloInstruccion(char** instrucciones,int storage_fd,t_query_worker* queryWorker, t_log* logger){
+void cicloInstruccion(char** instrucciones,int storage_fd,t_query_worker* queryWorker, t_log* logger, MemoriaInterna* mem){
 
     while(instrucciones){
-        ejecutarInstruccion(logger,storage_fd,instrucciones[queryWorker->pc], queryWorker);
+        ejecutarInstruccion(logger,storage_fd,instrucciones[queryWorker->pc], queryWorker, mem);
         queryWorker->pc++;
 
         // Verificar interrupciones después de cada instrucción
@@ -111,7 +111,7 @@ void cicloInstruccion(char** instrucciones,int storage_fd,t_query_worker* queryW
 
 
 //INTEPRTAR INSTRUCCION (INSTRUCCION)
-void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_query_worker* queryWorker) {
+void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_query_worker* queryWorker, MemoriaInterna* mem) {
     
     log_info(logger, "## entre al worker.c2 %s",instruccion);
 
@@ -139,7 +139,7 @@ void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_quer
     } else if (strcmp(comando, "FLUSH") == 0) {
         //Formato: FLUSH <NOMBRE_FILE>:<TAG>
         char nombre[64], tag[64];
-        sscanf(instruccion, "FLUSH %63[^:]:%63s", nombre, tag);
+        sscanf(instruccion, "FLUSH %63[^:]:%63s", nombre, tag, mem);
 
         ejecutar_flush(storage_fd, nombre, tag, logger);
     } else if (strcmp(comando, "DELETE") == 0) {
@@ -153,14 +153,30 @@ void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_quer
         log_debug(logger, "## Query %d ha finalizado.", queryWorker->pid);
 
     } else if (strcmp(instruccion, "CREATE") == 0) {
+        //Formato: CREATE  <NOMBRE_FILE>:<TAG>
+        char nombre[64], tag[64];
+        sscanf(instruccion, "CREATE %63[^:]:%63s", nombre, tag);
+        enviar_create_a_storage(storage_fd, nombre, tag, logger);
 
     } else if (strcmp(instruccion, "TRUNCATE") == 0) {
-        printf("Mostrando ayuda...\n");
+        //Formato: TRUNCATE <NOMBRE_FILE>:<TAG> <TAMAÑO>
+        char nombre[64], tag[64];
+        int tamanio;
+        sscanf(instruccion, "TRUNCATE %63[^:]:%63s %d", nombre, tag, &tamanio);
+        enviar_truncate_a_storage(storage_fd, nombre, tag, tamanio, logger);
 
     } else if (strcmp(instruccion, "WRITE") == 0) {
-        printf("Opción no reconocida.\n");
+        //WRITE <NOMBRE_FILE>:<TAG> <DIRECCIÓN BASE> <CONTENIDO>
+        char nombre[64], tag[64], contenido;
+        int direccion_base;
+        sscanf(instruccion, "WRITE %63[^:]:%63s %d %s", nombre, tag, &direccion_base, contenido, mem);
+
     } else if (strcmp(instruccion, "READ") == 0) {
-        printf("Opción no reconocida.\n");
+        //READ <NOMBRE_FILE>:<TAG> <DIRECCIÓN BASE> <TAMAÑO>
+        char nombre[64], tag[64];
+        int direccion_base, tamanio;
+        sscanf(instruccion, "READ %63[^:]:%63s %d %d", nombre, tag, &direccion_base, &tamanio, mem);
+
     }else {
         log_debug(logger, "Instrucción no reconocida: %s", instruccion);
     }
@@ -190,4 +206,69 @@ void enviar_delete(int storage_fd,
     char mensaje[128];
     snprintf(mensaje, sizeof(mensaje), "DELETE %s:%s", nombre, tag);
     enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void enviar_create_a_storage(int storage_fd, const char* nombre, const char* tag, t_log* logger ) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "CREATE %s:%s", nombre, tag);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void enviar_truncate_a_storage(int storage_fd, const char* nombre, const char* tag , int tamanio, t_log* logger) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "TRUNCATE %s:%s %d", nombre, tag, tamanio);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void enviar_write_a_storage(int storage_fd, const char* nombre, const char* tag , int* bloques, t_log* logger) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "WRITE %s:%s %d", nombre, tag, bloques);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void write_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
+   
+   //checkear si esta en tabla de paginas y tiene todo el contenido
+/*
+    if(paginas_presentes_en_tabla(mem, "nombre:tag", paginas_a_verificar, cant_paginas)){
+        //sobresescribir la pagina
+        //los bloques debo calcularlos
+        enviar_write_a_storage(storage_fd, nombre, tag, 53,logger);
+
+        //vuelven los bloques
+        //actualizo Tabla de paginas 
+        //escribo en memoria
+    }
+        //sobresescribir la pagina
+*/
+}
+
+void read_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
+   
+   //checkear si esta en tabla de paginas y tiene todo el contenido
+/*
+    if(paginas_presentes_en_tabla(mem, "nombre:tag", paginas_a_verificar, cant_paginas)){
+        //sobresescribir la pagina
+        //los bloques debo calcularlos
+        enviar_read_a_storage(storage_fd, nombre, tag, 53,logger);
+
+        //vuelven los bloques
+        //actualizo Tabla de paginas 
+        //escribo en memoria
+    }
+        //Mandar a master
+*/
+}
+
+void flush_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
+   
+   //checkear si esta en tabla de paginas y tiene todo el contenido
+/*
+   Recorrer las tablas de pagina solo las modificadas
+   y pasarlas a storage
+    for(){
+        enviar_flush_a_storage(storage_fd, nombre, tag, 53,logger);
+
+    }
+*/
 }
