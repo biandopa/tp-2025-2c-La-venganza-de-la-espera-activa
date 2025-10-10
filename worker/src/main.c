@@ -2,6 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/socket.h>
 #include <commons/config.h>
 #include <commons/log.h>
 #include "../../utils/include/conexiones.h"
@@ -52,10 +53,54 @@ int main(const int argc, char* argv[]) {
     // Log NO obligatorio
     log_debug(logger, "## Conexión al Storage exitosa. IP: %s, Puerto: %s", ip_storage, puerto_storage);
 
-    // Enviar mensaje
+    // Identificarse con el Storage siguiendo el protocolo esperado
+    // Paso 1: Enviar tipo de cliente usando serialización con longitud
+    const char* tipo_cliente = "NEW_WORKER";
+    log_debug(logger, "Enviando tipo de cliente al Storage: '%s'", tipo_cliente);
+    
+    char buffer_serializado[256];
+    ssize_t bytes_serializados = serializar_string(tipo_cliente, buffer_serializado, sizeof(buffer_serializado));
+    if (bytes_serializados == -1) {
+        log_error(logger, "Error al serializar tipo de cliente");
+        cerrar_socket(storage_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    
+    ssize_t bytes_enviados = enviar_mensaje_mejorado(storage_fd, buffer_serializado, bytes_serializados, logger);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar tipo de cliente al Storage");
+        cerrar_socket(storage_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    log_debug(logger, "Tipo de cliente enviado exitosamente (%zd bytes)", bytes_enviados);
+
+    // Paso 2: Enviar worker_id usando serialización con longitud
     char mensaje[256];
     snprintf(mensaje, sizeof(mensaje), "{worker_id:%s}", worker_id);
-    enviar_mensaje(storage_fd, mensaje, logger);
+    log_debug(logger, "Enviando worker_id al Storage: '%s'", mensaje);
+    
+    bytes_serializados = serializar_string(mensaje, buffer_serializado, sizeof(buffer_serializado));
+    if (bytes_serializados == -1) {
+        log_error(logger, "Error al serializar worker_id");
+        cerrar_socket(storage_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    
+    bytes_enviados = enviar_mensaje_mejorado(storage_fd, buffer_serializado, bytes_serializados, logger);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar worker_id al Storage");
+        cerrar_socket(storage_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    log_debug(logger, "Worker_id enviado exitosamente (%zd bytes)", bytes_enviados);
 
     // VER!!!
 
@@ -100,9 +145,9 @@ int main(const int argc, char* argv[]) {
     }
 
     // Enviar tipo de cliente para que Master lo identifique
-    const char* tipo_cliente = TIPO_CLIENTE;
-    ssize_t bytes_enviados = enviar_tipo_cliente(master_fd, tipo_cliente, logger);
-    if (bytes_enviados == -1) {
+    const char* tipo_cliente_master = TIPO_CLIENTE;
+    ssize_t bytes_enviados_master = enviar_tipo_cliente(master_fd, tipo_cliente_master, logger);
+    if (bytes_enviados_master == -1) {
         log_error(logger, "Error al enviar tipo de cliente");
         cerrar_socket(master_fd, logger);
         config_destroy(config);
