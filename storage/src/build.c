@@ -6,6 +6,8 @@
 #include <commons/collections/list.h>
 #include "../../utils/include/conexiones.h"
 #include "../include/filesystem.h"
+#include "../include/operaciones.h"
+#include "../include/tipos.h"
 
 t_storage_estado* inicializar_storage_estado(const int server_fd, t_log* logger, const char* mount_path, const int fs_size, const int block_size, const int fresh_start) {
     t_storage_estado* estado = malloc(sizeof(t_storage_estado));
@@ -92,8 +94,8 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
     
     switch (solicitud->operacion) {
         case OP_CREATE: {
-            // Parsear nombre de archivo y tag
-            /*
+                // Parsear nombre de archivo y tag
+                /*
             char file_name[64], tag_name[64];
             if (sscanf(solicitud->tabla_version, "%63[^:]:%63s", file_name, tag_name) == 2) {
                 if (crear_archivo_fs(estado->fs, file_name, tag_name, estado->logger) == 0) {
@@ -106,24 +108,30 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
             } else {
                 snprintf(respuesta, sizeof(respuesta), "ERROR: Formato de tabla:version inválido");
                 resultado = -1;
-            }
-                */
+            } 
+            */
+            t_creacion_file file = crear_file(solicitud);
             break;
         }
 
         case OP_TRUNCATE: {
             // TODO: Implementar truncate de archivo
+            /*
             snprintf(respuesta, sizeof(respuesta), "OK");
             log_info(estado->logger, "TODO: Implementar operación TRUNCATE para tabla: %s con tamaño: %d", 
-                     solicitud->tabla_version, solicitud->longitud);
+                     solicitud->tabla_version, solicitud->longitud); */
+             t_truncado_file file = truncar_file(solicitud);
+            snprintf(respuesta, sizeof(respuesta),
+                "TRUNCATED|archivo:%s|tag:%s|nuevo_tamanio:%d|bloques_asignados:%d|bloques_liberados:%d|exito:%d",
+                file.nombre_archivo, file.tag, file.nuevo_tamanio, file.bloques_asignados, file.bloques_liberados, file.exito);
             break;
         }
 
         case OP_WRITE: {
-            // TODO: Implementar escritura en archivo
-            snprintf(respuesta, sizeof(respuesta), "OK");
-            log_info(estado->logger, "TODO: Implementar operación WRITE para tabla: %s en posición: %d con contenido: %s", 
-                     solicitud->tabla_version, solicitud->posicion, solicitud->contenido);
+            t_escritura_bloque file = escribir_bloque(solicitud);
+            snprintf(respuesta, sizeof(respuesta),
+                "WRITE|archivo:%s|tag:%s|bloque:%d|exito:%d",
+                file.nombre_archivo, file.tag, file.numero_bloque, file.exito);
             break;
         }
 
@@ -166,29 +174,36 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
                 resultado = -1;
             }
                 */
+            t_commit_file file = commit_file(solicitud);
+            snprintf(respuesta, sizeof(respuesta),
+                "COMMITED|archivo:%s|tag:%s|estado:%s|deduplicados:%d|exito:%d",
+                file.nombre_archivo, file.tag, file.estado, file.bloques_deduplicados, file.exito);
+
             break;
         }
 
         case OP_READ: {
-            // TODO: Implementar lectura de archivo
-            snprintf(respuesta, sizeof(respuesta), "TODO_CONTENIDO_LEIDO");
-            log_info(estado->logger, "TODO: Implementar operación READ para tabla: %s desde posición: %d longitud: %d", 
-                     solicitud->tabla_version, solicitud->posicion, solicitud->longitud);
+            t_lectura_bloque file = leer_bloque(solicitud);
+            snprintf(respuesta, sizeof(respuesta),
+                "READ|archivo:%s|tag:%s|bloque:%d|contenido:%s|exito:%d",
+                file.nombre_archivo, file.tag, file.numero_bloque, file.contenido, file.exito);
             break;
         }
 
         case OP_TAG: {
-            // TODO: Implementar creación de tag/versión
-            snprintf(respuesta, sizeof(respuesta), "OK");
-            log_info(estado->logger, "TODO: Implementar operación TAG desde: %s hacia: %s", 
-                     solicitud->tabla_version, solicitud->tag_destino);
+            t_tag_file file = taggear_file(solicitud);
+            snprintf(respuesta, sizeof(respuesta),
+                "TAGGED|archivo:%s|origen:%s|destino:%s|estado:%s|exito:%d",
+                file.nombre_archivo, file.tag_origen, file.tag_destino, file.estado, file.exito);
+
             break;
         }
 
         case OP_DELETE: {
-            // TODO: Implementar eliminación de archivo
-            snprintf(respuesta, sizeof(respuesta), "OK");
-            log_info(estado->logger, "TODO: Implementar operación DELETE para tabla: %s", solicitud->tabla_version);
+            t_eliminacion_tag file = eliminar_tag(solicitud);
+            snprintf(respuesta, sizeof(respuesta),
+                "DELETE|archivo:%s|tag:%s|exito:%d",
+                file.nombre_archivo, file.tag, file.exito);
             break;
         }
 
