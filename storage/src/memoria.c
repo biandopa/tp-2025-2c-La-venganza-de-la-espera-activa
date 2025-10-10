@@ -1,11 +1,10 @@
 #include <stdio.h>
 #include <string.h>
 #include <commons/log.h>
-#include <utils/conexiones.h>
 
 #define MAX_BUFFER 1024
 
-void atender_worker_mock(int cliente_fd, t_log* logger) {
+/*void atender_worker_mock(int cliente_fd, t_log* logger) {
     char buffer[MAX_BUFFER];
     ssize_t bytes_recibidos;
 
@@ -20,4 +19,4 @@ void atender_worker_mock(int cliente_fd, t_log* logger) {
             break;
         }
     }
-}
+}*/

@@ -1,12 +1,9 @@
 #include "memoria.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 #include <string.h>
-#include <commons/log.h>
 #include <commons/config.h>
-#include <utils/conexiones.h>
-
+#include <commons/log.h>
 
 MemoriaInterna* crear_memoria_interna(int tam_memoria, int tam_pagina) {
     MemoriaInterna* mem = malloc(sizeof(MemoriaInterna));

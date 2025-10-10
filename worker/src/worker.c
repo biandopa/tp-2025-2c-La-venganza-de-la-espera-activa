@@ -5,8 +5,7 @@
 #include <unistd.h>
 #include <commons/log.h>
 #include "memoria.h"
-#include "../../utils/src/utils/conexiones.h"
-
+#include "../../utils/include/conexiones.h"
 
 t_query_worker* crear_query_worker(int pid, int pc, char* archivo_query) {
     t_query_worker* nueva_query = malloc(sizeof(t_query_worker));

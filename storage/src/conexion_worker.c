@@ -4,6 +4,7 @@
 #include <string.h>
 #include <commons/log.h>
 #include <commons/collections/list.h>
+#include "memoria.h"
 #include "../../utils/include/conexiones.h"
 #include "../include/build.h"
 
@@ -138,6 +139,15 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
         } else {
             log_error(estado->logger, "Error al procesar operación para Worker %s", conexion->worker_id);
         }
+
+        // Probamos mandar el "END" para que finalice
+        const char* mensaje_end = "END";
+        enviar_mensaje(conexion->cliente_fd, mensaje_end, estado->logger);
+        log_debug(estado->logger, "## Enviando al Query Control el mensaje de finalización: %s", mensaje_end);
+
+
+        // Cerrar
+        //atender_worker_mock(cliente_fd, logger);
     }
 
     return NULL;
