@@ -23,10 +23,10 @@ t_query* crear_query(const char* archivo_query, int prioridad, int cliente_fd);
 int cambiar_estado_query(t_query* query, char* nuevo_estado, t_log* logger);
 
 /**
- * @brief Asigna un worker a una query y cambia su estado a EXEC
- * @param query Puntero a la query
- * @param worker_id ID del worker asignado
- * @param logger Logger para registrar la asignación
+ * @brief Asigna una query a un worker, manejando correctamente los estados
+ * @param query Query a asignar
+ * @param worker_id ID del worker al que asignar la query
+ * @param logger Logger para registrar eventos
  * @return 0 si fue exitoso, -1 en caso de error
  */
 int asignar_query_a_worker(t_query* query, int worker_id, t_log* logger);
@@ -47,19 +47,21 @@ char* obtener_estado_query(const t_query* query);
 /**
  * @brief Busca una query por su ID
  * @param estado Estado del Master
+ * @param query
  * @param query_id ID de la query a buscar
+ * @param mensaje
  * @return Puntero a la query encontrada, o NULL si no existe
  */
-t_query* buscar_query_por_id(t_master_estado* estado, int query_id);
+//t_query* buscar_query_por_id(t_master_estado* estado, int query_id);
 
 /**
  * @brief Envía un mensaje a un Query Control específico basado en el ID de query
  * @param estado Estado del Master
- * @param query_id ID de la query asociada al Query Control
+ * @param query Puntero a la query
  * @param mensaje Mensaje a enviar
  * @return 0 si fue exitoso, -1 en caso de error
  */
-int enviar_mensaje_a_query_control(t_master_estado* estado, int query_id, const char* mensaje);
+int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* mensaje);
 
 /**
  * @brief Envío del contenido de la query al worker asignado y el archivo al worker
