@@ -4,6 +4,7 @@
 #include <string.h>
 #include <unistd.h>
 #include "../../utils/include/conexiones.h"
+#include "../include/planificador.h"
 #include "../include/serializacion.h"
 
 t_master_estado* inicializar_master_estado(const int server_fd, t_log* logger) {
@@ -20,16 +21,13 @@ t_master_estado* inicializar_master_estado(const int server_fd, t_log* logger) {
     // Inicializar listas
     estado->conexiones_activas_query = list_create();
     estado->conexiones_activas_worker = list_create();
-    estado->queries_activas = list_create();
 
     // Inicializar mutex (no necesitamos mutex_threads para threads detached)
     if (pthread_mutex_init(&estado->mutex_conexiones_query, NULL) != 0 ||
-        pthread_mutex_init(&estado->mutex_conexiones_worker, NULL) != 0 ||
-        pthread_mutex_init(&estado->mutex_queries, NULL) != 0) {
+        pthread_mutex_init(&estado->mutex_conexiones_worker, NULL) != 0) {
         log_error(logger, "Error al inicializar mutex de conexiones o queries");
         list_destroy(estado->conexiones_activas_query);
         list_destroy(estado->conexiones_activas_worker);
-        list_destroy(estado->queries_activas);
         free(estado);
         return NULL;
         }
@@ -72,23 +70,9 @@ void destruir_master_estado(t_master_estado* estado) {
     }
     pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
-    // Limpiar queries activas
-    pthread_mutex_lock(&estado->mutex_queries);
-    if (estado->queries_activas != NULL) {
-        for (int i = 0; i < list_size(estado->queries_activas); i++) {
-            t_query* query = list_get(estado->queries_activas, i);
-            if (query != NULL) {
-                destruir_query(query);
-            }
-        }
-        list_destroy(estado->queries_activas);
-    }
-    pthread_mutex_unlock(&estado->mutex_queries);
-
     // Destruir mutex
     pthread_mutex_destroy(&estado->mutex_conexiones_query);
     pthread_mutex_destroy(&estado->mutex_conexiones_worker);
-    pthread_mutex_destroy(&estado->mutex_queries);
 
     free(estado);
 }
@@ -107,7 +91,7 @@ void* manejar_conexion_cliente(void* arg) {
     // Identificar tipo de cliente usando deserialización de string
     char tipo_cliente_str[64];
     const int err_tipo = recibir_tipo_cliente(cliente_fd, tipo_cliente_str, sizeof(tipo_cliente_str), estado->logger);
-    
+
     if (err_tipo != 0) {
         if (err_tipo == -2) {
             log_debug(estado->logger, "Cliente cerró la conexión antes de identificarse (FD: %d)", cliente_fd);
@@ -117,9 +101,9 @@ void* manejar_conexion_cliente(void* arg) {
         cerrar_socket(cliente_fd, estado->logger);
         return (void*)-1; // Retornar error
     }
-    
+
     log_debug(estado->logger, "Tipo de cliente recibido: '%s' (FD: %d)", tipo_cliente_str, cliente_fd);
-    
+
     // Convertir string a enum para compatibilidad
     t_tipo_cliente tipo_cliente;
     if (strcmp(tipo_cliente_str, "NEW_QUERY_CONTROL") == 0) {
@@ -131,7 +115,7 @@ void* manejar_conexion_cliente(void* arg) {
         cerrar_socket(cliente_fd, estado->logger);
         return (void*)-1; // Retornar error
     }
-    
+
     switch (tipo_cliente)
     {
         case NEW_QUERY_CONTROL:
@@ -158,6 +142,19 @@ void* manejar_conexion_cliente(void* arg) {
             log_debug(estado->logger, "## Nueva conexión de Query Control establecida (FD: %d)", cliente_fd);
 
             recibir_mensaje_query_control(nueva_conexion, estado);
+
+            // Marcar conexión como inactiva y remover de la lista
+            if (!nueva_conexion->activa) {
+                pthread_mutex_lock(&estado->mutex_conexiones_query);
+                for (int i = 0; i < list_size(estado->conexiones_activas_query); i++) {
+                    if (list_get(estado->conexiones_activas_query, i) == nueva_conexion) {
+                        list_remove(estado->conexiones_activas_query, i);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&estado->mutex_conexiones_query);
+                free(nueva_conexion);
+            }
             break;
         }
     case NEW_WORKER:
@@ -175,6 +172,7 @@ void* manejar_conexion_cliente(void* arg) {
 
             nueva_conexion->cliente_fd = cliente_fd;
             nueva_conexion->thread_id = pthread_self();
+            nueva_conexion->query_asignada = NULL;
             nueva_conexion->activa = 1;
 
             // Agregar conexión a la lista
@@ -185,6 +183,19 @@ void* manejar_conexion_cliente(void* arg) {
             log_debug(estado->logger, "## Nueva conexión de Worker establecida (FD: %d) - TODO: Implementar", cliente_fd);
 
             recibir_mensaje_worker(nueva_conexion, estado);
+
+            // Marcar conexión como inactiva y remover de la lista
+            if (!nueva_conexion->activa) {
+                pthread_mutex_lock(&estado->mutex_conexiones_worker);
+                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
+                    if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
+                        list_remove(estado->conexiones_activas_worker, i);
+                        break;
+                    }
+                }
+                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+                free(nueva_conexion);
+            }
             break;
         }
     default:
@@ -233,10 +244,8 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     // Asignar query a la conexión
     conexion->query_actual = nueva_query;
 
-    // Agregar query a la lista
-    pthread_mutex_lock(&estado->mutex_queries);
-    list_add(estado->queries_activas, nueva_query);
-    pthread_mutex_unlock(&estado->mutex_queries);
+    //Encolo la query en READY
+    cola_push(nueva_query);
 
     // Log obligatorio - Query en estado READY
     log_info(estado->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - "
@@ -246,11 +255,10 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     log_debug(estado->logger, "## Query ID %d en estado %s, esperando asignación de Worker",
               nueva_query->id, obtener_estado_query(nueva_query));
 
+    // Liberar memoria del mensaje ya que no lo necesitamos más
+    free(mensaje);
 
-    // TODO: Implementar algoritmo de planificación para seleccionar worker
-    const int worker_seleccionado = 1;
-
-    // Asignar worker y cambiar estado a EXEC
+    /*// Asignar worker y cambiar estado a EXEC
     if (asignar_query_a_worker(nueva_query, worker_seleccionado, estado->logger) == 0)
     {
         log_debug(estado->logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d",
@@ -284,16 +292,6 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     // Limpiar recursos de la conexión
     conexion->activa = 0;
     cerrar_socket(conexion->cliente_fd, estado->logger);
-
-    // Remover query de la lista
-    pthread_mutex_lock(&estado->mutex_queries);
-    for (int i = 0; i < list_size(estado->queries_activas); i++) {
-        if (list_get(estado->queries_activas, i) == conexion->query_actual) {
-            list_remove(estado->queries_activas, i);
-            break;
-        }
-    }
-    pthread_mutex_unlock(&estado->mutex_queries);
     destruir_query(conexion->query_actual);
 
     // Remover conexión de la lista
@@ -307,7 +305,7 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     pthread_mutex_unlock(&estado->mutex_conexiones_query);
 
     log_debug(estado->logger, "## Thread de conexión finalizado exitosamente (FD: %d)", conexion->cliente_fd);
-    free(conexion);
+    free(conexion);*/
     return 0; // Retorna éxito
 }
 
@@ -328,11 +326,15 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_master_estado* estad
             } else {
                 log_error(estado->logger, "Error al recibir mensaje de Worker (FD: %d)", conexion->cliente_fd);
             }
-            break;
+            free(mensaje);
+            return (void*)-1;
         }
 
         // 1. Parsear el mensaje recibido
     }
+
+    // Liberar memoria del mensaje
+    free(mensaje);
 
     // Limpiar recursos de la conexión
     conexion->activa = 0;
