@@ -1,28 +1,12 @@
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 #include <string.h>
-#include <commons/log.h>
+#include <unistd.h>
 #include <commons/config.h>
+#include <commons/log.h>
 #include <utils/conexiones.h>
+#include "memoria.h"
 #include "worker.h"
-
-typedef struct {
-    void* memoria;  //
-    int cant_paginas_libres;  // Cantidad total de páginas libres
-    bool* bitmap_libres;    
-    TablaDePaginas* tabla_de_paginas; 
-} MemoriaInterna;
-
-typedef struct {
-    int numero_pagina;    // número de página lógica (dentro del archivo)
-    int bloque;           // número de marco (posición en memoria física)
-} EntradaPagina;
-
-typedef struct {
-    char* file_tag;       // Ej: "archivo1:etiquetaA"
-    t_list* paginas;      // Lista de EntradaPagina*
-} TablaDePaginas;
 
 int main(int argc, char* argv[]) {
     if (argc < 3) {
@@ -52,13 +36,13 @@ int main(int argc, char* argv[]) {
     // Logger
     t_log* logger = log_create("worker.log", "WORKER", 1, log_level_from_string(log_level));
 
-    /*Al momento de iniciar el Worker, 
+    /*Al momento de iniciar el Worker,
     el mismo deberá conectarse al módulo Storage 
     y una vez realizada la conexión deberá conectarse al módulo Master indicando su ID a fin de que el Master pueda identificarlo.
     */
 
     // Conectar a Storage
-    /*const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
+    const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
     if (storage_fd == -1) {
         config_destroy(config);
         log_destroy(logger);
@@ -149,7 +133,7 @@ int main(int argc, char* argv[]) {
         log_info(logger, "El Master cerró la conexión.");
     } else if (bytes_recibidos_master < 0) {
         log_error(logger, "Error al recibir datos del Master.");
-    }*/
+    }
 
     //LOG OBLIGATORIO
     //Recepción de Query: “## Query <QUERY_ID>: Se recibe la Query. El path de operaciones es: <PATH_QUERY>”
@@ -157,12 +141,10 @@ int main(int argc, char* argv[]) {
 
     MemoriaInterna* memoria =  crear_memoria_interna(tam_memoria, 16 );
 
-
-
     t_query_worker* queryWorker = crear_query_worker(0 , 0, "/query1.txt");
 
     //comentar el storage_fd xq esta mas arriba!!!
-    const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
+    //const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
     buscarPathDelQuery(logger,storage_fd,queryWorker,pathDeLosQueries, memoria);
 
 

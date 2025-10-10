@@ -1,12 +1,11 @@
 #include "worker.h"
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 #include <string.h>
+#include <unistd.h>
 #include <commons/log.h>
-#include <commons/config.h>
-#include <utils/conexiones.h>
 #include "memoria.h"
+#include "../../utils/src/utils/conexiones.h"
 
 
 t_query_worker* crear_query_worker(int pid, int pc, char* archivo_query) {
@@ -39,7 +38,7 @@ De ahí en más, se deberán ejecutar una por una las instrucciones, respetando 
 
 //Basicamente busca el pathDelQuery y lo deja disponibilizado para usar
 //Inicia el ciclo de instruccion
-void buscarPathDelQuery(t_log* logger,int storage_fd,t_query_worker* queryWorker, char* pathDeLosQueries,MemoriaInterna* mem)
+void buscarPathDelQuery(t_log* logger,int storage_fd, t_query_worker* queryWorker, char* pathDeLosQueries, MemoriaInterna* mem)
 {
     log_info(logger, "## entre al worker.c");
 
@@ -92,23 +91,102 @@ void buscarPathDelQuery(t_log* logger,int storage_fd,t_query_worker* queryWorker
 
 }
 
-
-//CICLO INSTRUCCION 
-void cicloInstruccion(char** instrucciones,int storage_fd,t_query_worker* queryWorker, t_log* logger, MemoriaInterna* mem){
-
-    while(instrucciones){
-        ejecutarInstruccion(logger,storage_fd,instrucciones[queryWorker->pc], queryWorker, mem);
-        queryWorker->pc++;
-
-        // Verificar interrupciones después de cada instrucción
-
-    }
-
+void enviar_tag(int storage_fd,
+                          const char* nombre_origen, const char* tag_origen,
+                          const char* nombre_destino, const char* tag_destino, t_log* logger) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "TAG %s:%s %s:%s", nombre_origen, tag_origen, nombre_destino, tag_destino);
+    enviar_mensaje(storage_fd, mensaje, logger);
 }
-// VA ITERANDO CADA INSTRUCCION  EN INTEPRTAR INSTRUCCION (INSTRUCCION)
-// DEBE CHECKEAR SI HAY ALGUNA INTERRUPCION
 
+void enviar_commit(int storage_fd,
+                             const char* nombre, const char* tag, t_log* logger) {
+    char mensaje[128];
+    snprintf(mensaje, sizeof(mensaje), "COMMIT %s:%s", nombre, tag);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
 
+void enviar_delete(int storage_fd,
+                             const char* nombre, const char* tag, t_log* logger) {
+    char mensaje[128];
+    snprintf(mensaje, sizeof(mensaje), "DELETE %s:%s", nombre, tag);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void enviar_create_a_storage(int storage_fd, const char* nombre, const char* tag, t_log* logger ) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "CREATE %s:%s", nombre, tag);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void enviar_truncate_a_storage(int storage_fd, const char* nombre, const char* tag , int tamanio, t_log* logger) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "TRUNCATE %s:%s %d", nombre, tag, tamanio);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void enviar_write_a_storage(int storage_fd, const char* nombre, const char* tag , int* bloques, t_log* logger) {
+    char mensaje[256];
+    snprintf(mensaje, sizeof(mensaje), "WRITE %s:%s %d", nombre, tag, bloques);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
+
+void write_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
+
+    //checkear si esta en tabla de paginas y tiene todo el contenido
+    /*
+        if(paginas_presentes_en_tabla(mem, "nombre:tag", paginas_a_verificar, cant_paginas)){
+            //sobresescribir la pagina
+            //los bloques debo calcularlos
+            enviar_write_a_storage(storage_fd, nombre, tag, 53,logger);
+
+            //vuelven los bloques
+            //actualizo Tabla de paginas
+            //escribo en memoria
+        }
+            //sobresescribir la pagina
+    */
+}
+
+void read_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
+
+    //checkear si esta en tabla de paginas y tiene todo el contenido
+    /*
+        if(paginas_presentes_en_tabla(mem, "nombre:tag", paginas_a_verificar, cant_paginas)){
+            //sobresescribir la pagina
+            //los bloques debo calcularlos
+            enviar_read_a_storage(storage_fd, nombre, tag, 53,logger);
+
+            //vuelven los bloques
+            //actualizo Tabla de paginas
+            //escribo en memoria
+        }
+            //Mandar a master
+    */
+}
+
+void flush_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
+
+    //checkear si esta en tabla de paginas y tiene todo el contenido
+    /*
+       Recorrer las tablas de pagina solo las modificadas
+       y pasarlas a storage
+        for(){
+            enviar_flush_a_storage(storage_fd, nombre, tag, 53,logger);
+
+        }
+    */
+}
+
+void ejecutar_flush(int storage_fd, const char* nombre, const char* tag, t_log* logger) {
+
+    //TO DO
+    //Buscar modificaciones de memoria interna del FILE:TAG
+    //Paginas_modificadas = buscar_paginas_modificadas(nombre, tag);
+    char mensaje[128];
+    snprintf(mensaje, sizeof(mensaje), "FLUSH %s:%s", nombre, tag);
+    enviar_mensaje(storage_fd, mensaje, logger);
+}
 
 //INTEPRTAR INSTRUCCION (INSTRUCCION)
 void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_query_worker* queryWorker, MemoriaInterna* mem) {
@@ -183,92 +261,15 @@ void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_quer
 
     //LOG OBLIGATORIO Instrucción realizada: “## Query <QUERY_ID>: - Instrucción realizada: <INSTRUCCIÓN>”
     log_info(logger, "## Query %d: - Instrucción realizada: %s", queryWorker->pid, instruccion);
-
 }
 
-void enviar_tag(int storage_fd,
-                          const char* nombre_origen, const char* tag_origen,
-                          const char* nombre_destino, const char* tag_destino, t_log* logger) {
-    char mensaje[256];
-    snprintf(mensaje, sizeof(mensaje), "TAG %s:%s %s:%s", nombre_origen, tag_origen, nombre_destino, tag_destino);
-    enviar_mensaje(storage_fd, mensaje, logger);
-}
-
-void enviar_commit(int storage_fd,
-                             const char* nombre, const char* tag, t_log* logger) {
-    char mensaje[128];
-    snprintf(mensaje, sizeof(mensaje), "COMMIT %s:%s", nombre, tag);
-    enviar_mensaje(storage_fd, mensaje, logger);
-}
-
-void enviar_delete(int storage_fd,
-                             const char* nombre, const char* tag, t_log* logger) {
-    char mensaje[128];
-    snprintf(mensaje, sizeof(mensaje), "DELETE %s:%s", nombre, tag);
-    enviar_mensaje(storage_fd, mensaje, logger);
-}
-
-void enviar_create_a_storage(int storage_fd, const char* nombre, const char* tag, t_log* logger ) {
-    char mensaje[256];
-    snprintf(mensaje, sizeof(mensaje), "CREATE %s:%s", nombre, tag);
-    enviar_mensaje(storage_fd, mensaje, logger);
-}
-
-void enviar_truncate_a_storage(int storage_fd, const char* nombre, const char* tag , int tamanio, t_log* logger) {
-    char mensaje[256];
-    snprintf(mensaje, sizeof(mensaje), "TRUNCATE %s:%s %d", nombre, tag, tamanio);
-    enviar_mensaje(storage_fd, mensaje, logger);
-}
-
-void enviar_write_a_storage(int storage_fd, const char* nombre, const char* tag , int* bloques, t_log* logger) {
-    char mensaje[256];
-    snprintf(mensaje, sizeof(mensaje), "WRITE %s:%s %d", nombre, tag, bloques);
-    enviar_mensaje(storage_fd, mensaje, logger);
-}
-
-void write_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
-   
-   //checkear si esta en tabla de paginas y tiene todo el contenido
-/*
-    if(paginas_presentes_en_tabla(mem, "nombre:tag", paginas_a_verificar, cant_paginas)){
-        //sobresescribir la pagina
-        //los bloques debo calcularlos
-        enviar_write_a_storage(storage_fd, nombre, tag, 53,logger);
-
-        //vuelven los bloques
-        //actualizo Tabla de paginas 
-        //escribo en memoria
+//CICLO INSTRUCCION
+void cicloInstruccion(char** instrucciones, int storage_fd, t_query_worker* queryWorker, t_log* logger, MemoriaInterna* mem) {
+    while (instrucciones && instrucciones[queryWorker->pc]) {
+        ejecutarInstruccion(logger, storage_fd, instrucciones[queryWorker->pc], queryWorker, mem);
+        queryWorker->pc++;
+        // Verificar interrupciones después de cada instrucción
     }
-        //sobresescribir la pagina
-*/
 }
-
-void read_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
-   
-   //checkear si esta en tabla de paginas y tiene todo el contenido
-/*
-    if(paginas_presentes_en_tabla(mem, "nombre:tag", paginas_a_verificar, cant_paginas)){
-        //sobresescribir la pagina
-        //los bloques debo calcularlos
-        enviar_read_a_storage(storage_fd, nombre, tag, 53,logger);
-
-        //vuelven los bloques
-        //actualizo Tabla de paginas 
-        //escribo en memoria
-    }
-        //Mandar a master
-*/
-}
-
-void flush_auxiliar(int storage_fd, const char* nombre, const char* tag, t_log* logger, MemoriaInterna* mem){
-   
-   //checkear si esta en tabla de paginas y tiene todo el contenido
-/*
-   Recorrer las tablas de pagina solo las modificadas
-   y pasarlas a storage
-    for(){
-        enviar_flush_a_storage(storage_fd, nombre, tag, 53,logger);
-
-    }
-*/
-}
+// VA ITERANDO CADA INSTRUCCION  EN INTEPRTAR INSTRUCCION (INSTRUCCION)
+// DEBE CHECKEAR SI HAY ALGUNA INTERRUPCION
