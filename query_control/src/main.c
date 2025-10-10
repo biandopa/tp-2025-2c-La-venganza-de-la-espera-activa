@@ -2,9 +2,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <commons/log.h>
 #include <commons/config.h>
-#include <utils/conexiones.h>
+#include <commons/log.h>
+#include "../../utils/include/conexiones.h"
+#include "../include/tipos.h"
+#include "../include/serializacion.h"
+
+#define TIPO_CLIENTE "NEW_QUERY_CONTROL"
 
 // argc -> Argument Count
 // argv -> Argument Vector (Array de Strings)
@@ -53,16 +57,45 @@ int main(int argc, char* argv[]) {
     // Log obligatorio
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
-    // Enviar mensaje
-    char mensaje[256];
-    snprintf(mensaje, sizeof(mensaje), "{archivo_query:%s, prioridad: %d}", archivo_query, prioridad);
-    enviar_mensaje(master_fd, mensaje, logger);
+    // Enviar tipo de cliente para que Master lo identifique
+    const char* tipo_cliente = TIPO_CLIENTE;
+    ssize_t bytes_enviados = enviar_tipo_cliente(master_fd, tipo_cliente, logger);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar tipo de cliente");
+        cerrar_socket(master_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+
+    // Enviar datos del query directamente (sin esperar ACK)
+    log_debug(logger, "Enviando datos del query al Master...");
+
+    // Enviar mensaje con los datos del query
+    t_mensaje_a_master* mensaje = crear_mensaje_a_master(archivo_query, prioridad);
+    if (mensaje == NULL) {
+        log_error(logger, "Error al crear mensaje a master");
+        cerrar_socket(master_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    
+    bytes_enviados = enviar_mensaje_a_master(master_fd, mensaje, logger);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar mensaje a master");
+        free(mensaje);
+        cerrar_socket(master_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    free(mensaje); // Liberar memoria del mensaje
 
     // Log obligatorio
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
 
-    // Después de enviar el mensaje al Master
-
+    // Después de enviar el mensaje al Master, esperar mensajes de respuesta
     char buffer[512];
     ssize_t bytes_recibidos;
 
