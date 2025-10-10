@@ -44,15 +44,17 @@ void buscarPathDelQuery(t_log* logger,int storage_fd, t_query_worker* queryWorke
 
     log_info(logger, "## entre al worker.c2 %s  string2  %s",queryWorker->archivo_query, pathDeLosQueries);
 
-    char* pathCompleto = malloc(strlen(queryWorker->archivo_query) + strlen(pathDeLosQueries) + 1);
+    //char* pathCompleto = malloc(strlen(queryWorker->archivo_query) + strlen(pathDeLosQueries) + 1);
 
-    strcpy(pathCompleto, pathDeLosQueries);  
+    char* pathCompleto = malloc(strlen("../") + strlen(pathDeLosQueries) + 1 + strlen(queryWorker->archivo_query) + 1);
+    strcpy(pathCompleto, "../");
+    strcat(pathCompleto, pathDeLosQueries);
     strcat(pathCompleto, "/");
     strcat(pathCompleto, queryWorker->archivo_query);
 
     log_info(logger, "## entre al worker.c2 %s  ",pathCompleto);
 
-    FILE* archivo = fopen("/home/utnso/tp-2025-2c-La-venganza-de-la-espera-activa/utils/queries/query1.txt" , "r");
+    FILE* archivo = fopen(pathCompleto , "r");
     if (!archivo) {
         perror("Error abriendo el archivo");
         exit(EXIT_FAILURE);

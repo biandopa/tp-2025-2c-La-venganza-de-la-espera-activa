@@ -4,9 +4,9 @@
 #include <unistd.h>
 #include <commons/config.h>
 #include <commons/log.h>
-#include <utils/conexiones.h>
 #include "memoria.h"
 #include "worker.h"
+#include "../../utils/src/utils/conexiones.h"
 
 int main(int argc, char* argv[]) {
     if (argc < 3) {
@@ -27,11 +27,7 @@ int main(int argc, char* argv[]) {
     char* ip_storage = config_get_string_value(config, "IP_STORAGE");
     char* puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
     char* pathDeLosQueries = config_get_string_value(config, "PATH_SCRIPTS");
-    int tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
-
-
-
-
+    const int tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
 
     // Logger
     t_log* logger = log_create("worker.log", "WORKER", 1, log_level_from_string(log_level));
@@ -141,11 +137,11 @@ int main(int argc, char* argv[]) {
 
     MemoriaInterna* memoria =  crear_memoria_interna(tam_memoria, 16 );
 
-    t_query_worker* queryWorker = crear_query_worker(0 , 0, "/query1.txt");
+    t_query_worker* queryWorker = crear_query_worker(0 , 0, "query1.txt");
 
     //comentar el storage_fd xq esta mas arriba!!!
     //const int storage_fd = conectar_a_servidor(ip_storage, puerto_storage, logger);
-    buscarPathDelQuery(logger,storage_fd,queryWorker,pathDeLosQueries, memoria);
+    buscarPathDelQuery(logger, storage_fd, queryWorker, pathDeLosQueries, memoria);
 
 
     // Cerrar Socket de Storage
