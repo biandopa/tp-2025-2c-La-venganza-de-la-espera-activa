@@ -4,11 +4,15 @@
 #include <unistd.h>
 #include <commons/config.h>
 #include <commons/log.h>
+#include "../../utils/include/conexiones.h"
+#include "../include/serializacion.h"
+#include "../include/tipos.h"
 #include "memoria.h"
 #include "worker.h"
-#include "../../utils/src/utils/conexiones.h"
 
-int main(int argc, char* argv[]) {
+#define TIPO_CLIENTE "NEW_WORKER"
+
+int main(const int argc, char* argv[]) {
     if (argc < 3) {
         printf("Faltan argumentos!! Estos son: [archivo_config] [ID Worker]");
         return EXIT_FAILURE;
@@ -95,12 +99,40 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
-    // Enviar mensaje
-    char mensajeMaster[256];
-    snprintf(mensajeMaster, sizeof(mensajeMaster), "{worker_id: %s}", worker_id);
-    enviar_mensaje(master_fd, mensajeMaster, logger);
+    // Enviar tipo de cliente para que Master lo identifique
+    const char* tipo_cliente = TIPO_CLIENTE;
+    ssize_t bytes_enviados = enviar_tipo_cliente(master_fd, tipo_cliente, logger);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar tipo de cliente");
+        cerrar_socket(master_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
 
-    // Después de enviar el mensaje al Master VER!!!
+    // Enviar datos del query directamente (sin esperar ACK)
+    log_debug(logger, "Enviando datos del query al Master...");
+
+    // Enviar mensaje con los datos del query
+    t_mensaje_a_master* mensaje_a_master = crear_mensaje_a_master(worker_id);
+    if (mensaje_a_master == NULL) {
+        log_error(logger, "Error al crear mensaje a master");
+        cerrar_socket(master_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+
+    bytes_enviados = enviar_mensaje_a_master(master_fd, mensaje_a_master, logger);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar mensaje a master");
+        free(mensaje_a_master);
+        cerrar_socket(master_fd, logger);
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+    free(mensaje_a_master); // Liberar memoria del mensaje
 
     char buffer_master[512];
     ssize_t bytes_recibidos_master;
@@ -145,17 +177,17 @@ int main(int argc, char* argv[]) {
 
 
     // Cerrar Socket de Storage
-   // cerrar_socket(storage_fd, logger);
+    cerrar_socket(storage_fd, logger);
     // Cerrar Socket de master
-  //  cerrar_socket(master_fd, logger);
+    cerrar_socket(master_fd, logger);
     // Cerrar General
     config_destroy(config);
     log_destroy(logger);
 
 
-    /*// Liberar al final la memoria!!!!
+    // Liberar al final la memoria!!!!
     free(memoria->memoria);
-    free(memoria);*/
+    free(memoria);
 
     return EXIT_SUCCESS;
 }
