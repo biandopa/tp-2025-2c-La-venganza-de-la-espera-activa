@@ -1,0 +1,86 @@
+#include "../include/operaciones.h"
+#include "../include/conexion_storage.h"
+#include <stdio.h>
+#include <string.h>
+
+int construir_operacion(tipo_operacion_t tipo, const parametros_operacion_t* params,
+                        char* buffer, const size_t buffer_size) {
+    if (buffer == NULL || params == NULL) {
+        return -1;
+    }
+
+    switch (tipo) {
+        case OP_CREATE:
+            snprintf(buffer, buffer_size, "CREATE %s:%s", params->nombre_archivo, params->tag);
+            break;
+        
+        case OP_TRUNCATE:
+            snprintf(buffer, buffer_size, "TRUNCATE %s:%s %d", params->nombre_archivo, params->tag, params->tamanio);
+            break;
+        
+        case OP_WRITE:
+            snprintf(buffer, buffer_size, "WRITE %s:%s %d %s", params->nombre_archivo, params->tag, 
+                     params->direccion_base, params->contenido);
+            break;
+        
+        case OP_READ:
+            snprintf(buffer, buffer_size, "READ %s:%s %d %d", params->nombre_archivo, params->tag, 
+                     params->direccion_base, params->tamanio);
+            break;
+        
+        case OP_COMMIT:
+            snprintf(buffer, buffer_size, "COMMIT %s:%s", params->nombre_archivo, params->tag);
+            break;
+        
+        case OP_DELETE:
+            snprintf(buffer, buffer_size, "DELETE %s:%s", params->nombre_archivo, params->tag);
+            break;
+        
+        case OP_TAG:
+            snprintf(buffer, buffer_size, "TAG %s:%s %s:%s", params->nombre_archivo, params->tag,
+                    params->nombre_destino, params->tag_destino);
+            break;
+        
+        case OP_FLUSH:
+            snprintf(buffer, buffer_size, "FLUSH %s:%s", params->nombre_archivo, params->tag);
+            break;
+        
+        default:
+            return -1;
+    }
+
+    return 0;
+}
+
+int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_operacion_t tipo,
+                                  const parametros_operacion_t* params, t_log* logger,
+                                  const char* nombre_operacion) {
+    if (conexion_storage == NULL || params == NULL || logger == NULL || nombre_operacion == NULL) {
+        return -1;
+    }
+
+    // Construir la operación
+    char operacion[512];
+    if (construir_operacion(tipo, params, operacion, sizeof(operacion)) != 0) {
+        log_error(logger, "Error al construir operación %s", nombre_operacion);
+        return -1;
+    }
+
+    // Enviar operación al Storage
+    if (enviar_mensaje_a_storage(conexion_storage, operacion, logger) != 0) {
+        log_error(logger, "Error al enviar operación %s al Storage", nombre_operacion);
+        return -1;
+    }
+
+    // Recibir respuesta del Storage
+    char respuesta[512];
+    const ssize_t bytes_recibidos = recibir_respuesta_de_storage(conexion_storage, respuesta, sizeof(respuesta), logger);
+    if (bytes_recibidos <= 0) {
+        log_error(logger, "Error al recibir respuesta de %s del Storage", nombre_operacion);
+        return -1;
+    }
+
+    log_debug(logger, "Respuesta %s del Storage: %s", nombre_operacion, respuesta);
+
+    return 0;
+}
