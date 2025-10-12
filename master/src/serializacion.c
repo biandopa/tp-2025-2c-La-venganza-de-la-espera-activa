@@ -90,27 +90,3 @@ ssize_t enviar_mensaje_a_worker_serializado(int socket_fd, const t_mensaje_worke
     return enviar_mensaje_mejorado(socket_fd, buffer, bytes_serializados, logger);
 }
 
-/* ========================== RECEPCIÓN DE IDENTIFICACIÓN ========================== */
-
-int recibir_tipo_cliente(int socket_fd, char* tipo_cliente, size_t tam_buffer, t_log* logger) {
-    if (tipo_cliente == NULL) {
-        return -1;
-    }
-
-    char buffer[512];
-    int resultado = recibir_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
-    
-    if (resultado != 0) {
-        return resultado; // Propagar error (-1 o -2)
-    }
-
-    // Deserializar string
-    ssize_t bytes_leidos = deserializar_string(buffer, sizeof(buffer), tipo_cliente, tam_buffer);
-    
-    if (bytes_leidos <= 0) {
-        log_error(logger, "Error al deserializar tipo de cliente");
-        return -1;
-    }
-
-    return 0;
-}

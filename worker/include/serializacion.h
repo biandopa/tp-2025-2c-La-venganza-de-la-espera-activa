@@ -40,13 +40,4 @@ ssize_t enviar_mensaje_a_master(int socket_fd, const t_mensaje_a_master* mensaje
  */
 int recibir_mensaje_de_master(int socket_fd, t_mensaje_a_master* mensaje, t_log* logger);
 
-/**
- * @brief Envía tipo de cliente al master (incluye serialización de string)
- * @param socket_fd File descriptor del socket
- * @param tipo_cliente String con el tipo de cliente
- * @param logger Logger para registrar información
- * @return Número de bytes enviados, o -1 en caso de error
- */
-ssize_t enviar_tipo_cliente(int socket_fd, const char* tipo_cliente, t_log* logger);
-
 #endif /* SERIALIZACION_H_ */

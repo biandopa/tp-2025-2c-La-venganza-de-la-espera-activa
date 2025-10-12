@@ -156,54 +156,39 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
 }
 
 int identificar_worker(const int cliente_fd, char* worker_id, t_log* logger) {
-    char buffer[256];
-    char mensaje_deserializado[128];
+    t_tipo_cliente tipo_cliente = identificar_cliente(cliente_fd, logger);
     
-    // Recibir tipo de cliente (debería ser "NEW_WORKER") usando protocolo serializado
-    // Primero recibir la longitud del mensaje (4 bytes)
-    ssize_t bytes_recibidos = recv(cliente_fd, buffer, sizeof(uint32_t), 0);
-    if (bytes_recibidos != sizeof(uint32_t)) {
-        if (bytes_recibidos == 0) {
-            log_debug(logger, "Cliente cerró la conexión antes de identificarse (FD: %d)", cliente_fd);
-        } else {
-            log_error(logger, "Error al recibir longitud del tipo de cliente (FD: %d)", cliente_fd);
-        }
+    if (tipo_cliente == ERROR) {
+        log_error(logger, "Error al identificar tipo de cliente (FD: %d)", cliente_fd);
         return -1;
     }
     
-    // Deserializar la longitud
-    uint32_t longitud_red;
-    memcpy(&longitud_red, buffer, sizeof(uint32_t));
-    uint32_t longitud = ntohl(longitud_red);
-    
-    // Recibir el mensaje del tipo de cliente
-    bytes_recibidos = recv(cliente_fd, buffer, longitud, 0);
-    if (bytes_recibidos != (ssize_t)longitud) {
-        log_error(logger, "Error al recibir tipo de cliente (FD: %d)", cliente_fd);
+    if (tipo_cliente == DESCONEXION) {
+        log_warning(logger, "Cliente cerró la conexión antes de identificarse (FD: %d)", cliente_fd);
         return -1;
     }
-    
-    // Null-terminate el mensaje
-    buffer[longitud] = '\0';
-    log_debug(logger, "Tipo de cliente recibido: '%s' (FD: %d)", buffer, cliente_fd);
     
     // Validar que sea un worker
-    if (strcmp(buffer, "NEW_WORKER") != 0) {
-        log_error(logger, "Tipo de cliente inválido para Storage: '%s' (FD: %d)", buffer, cliente_fd);
+    if (tipo_cliente != NEW_WORKER) {
+        log_error(logger, "Tipo de cliente inválido para Storage: %d (esperado: NEW_WORKER) (FD: %d)", 
+                 tipo_cliente, cliente_fd);
         return -1;
     }
+
+    // Recibir worker_id usando el protocolo serializado de string
+    char buffer[256];
     
-    // Recibir worker_id usando el mismo protocolo serializado
     // Primero recibir la longitud del mensaje (4 bytes)
-    bytes_recibidos = recv(cliente_fd, buffer, sizeof(uint32_t), 0);
+    ssize_t bytes_recibidos = recv(cliente_fd, buffer, sizeof(uint32_t), 0);
     if (bytes_recibidos != sizeof(uint32_t)) {
         log_error(logger, "Error al recibir longitud del worker_id (FD: %d)", cliente_fd);
         return -1;
     }
     
     // Deserializar la longitud
+    uint32_t longitud_red;
     memcpy(&longitud_red, buffer, sizeof(uint32_t));
-    longitud = ntohl(longitud_red);
+    const uint32_t longitud = ntohl(longitud_red);
     
     // Recibir el mensaje del worker_id
     bytes_recibidos = recv(cliente_fd, buffer, longitud, 0);
@@ -212,14 +197,10 @@ int identificar_worker(const int cliente_fd, char* worker_id, t_log* logger) {
         return -1;
     }
     
-    // Null-terminate el mensaje
+    // Null-terminate el mensaje y copiar directamente al buffer
     buffer[longitud] = '\0';
-    
-    // Parsear worker_id (formato esperado: "{worker_id:X}")
-    if (sscanf(buffer, "{worker_id:%15[^}]}", worker_id) != 1) {
-        log_error(logger, "Formato de worker_id inválido: %s (FD: %d)", buffer, cliente_fd);
-        return -1;
-    }
+    strncpy(worker_id, buffer, 15);
+    worker_id[15] = '\0';
     
     log_debug(logger, "Worker identificado exitosamente: %s (FD: %d)", worker_id, cliente_fd);
     return 0;

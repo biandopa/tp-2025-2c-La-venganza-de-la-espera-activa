@@ -71,16 +71,4 @@ int recibir_mensaje_de_worker(int socket_fd, t_mensaje_worker* mensaje, t_log* l
  */
 ssize_t enviar_mensaje_a_worker_serializado(int socket_fd, const t_mensaje_worker* mensaje, t_log* logger);
 
-/* ========================== RECEPCIÓN DE IDENTIFICACIÓN ========================== */
-
-/**
- * @brief Recibe string de identificación de cliente (deserializa automáticamente)
- * @param socket_fd File descriptor del socket
- * @param tipo_cliente Buffer donde se almacenará el tipo de cliente
- * @param tam_buffer Tamaño del buffer de destino
- * @param logger Logger para registrar información
- * @return 0 si fue exitoso, -1 en caso de error, -2 si la conexión se cerró
- */
-int recibir_tipo_cliente(int socket_fd, char* tipo_cliente, size_t tam_buffer, t_log* logger);
-
 #endif /* SERIALIZACION_MASTER_H_ */

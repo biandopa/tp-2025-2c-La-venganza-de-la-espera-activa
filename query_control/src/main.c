@@ -5,10 +5,8 @@
 #include <commons/config.h>
 #include <commons/log.h>
 #include "../../utils/include/conexiones.h"
-#include "../include/tipos.h"
 #include "../include/serializacion.h"
-
-#define TIPO_CLIENTE "NEW_QUERY_CONTROL"
+#include "../include/tipos.h"
 
 // argc -> Argument Count
 // argv -> Argument Vector (Array de Strings)
@@ -58,9 +56,7 @@ int main(int argc, char* argv[]) {
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
     // Enviar tipo de cliente para que Master lo identifique
-    const char* tipo_cliente = TIPO_CLIENTE;
-    ssize_t bytes_enviados = enviar_tipo_cliente(master_fd, tipo_cliente, logger);
-    if (bytes_enviados == -1) {
+    if (enviar_tipo_cliente(master_fd, NEW_QUERY_CONTROL, logger) != 0) {
         log_error(logger, "Error al enviar tipo de cliente");
         cerrar_socket(master_fd, logger);
         config_destroy(config);
@@ -81,7 +77,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
     
-    bytes_enviados = enviar_mensaje_a_master(master_fd, mensaje, logger);
+    ssize_t bytes_enviados = enviar_mensaje_a_master(master_fd, mensaje, logger);
     if (bytes_enviados == -1) {
         log_error(logger, "Error al enviar mensaje a master");
         free(mensaje);

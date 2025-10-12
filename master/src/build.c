@@ -1,7 +1,6 @@
 #include "../include/build.h"
 #include <pthread.h>
 #include <stdlib.h>
-#include <string.h>
 #include <unistd.h>
 #include "../../utils/include/conexiones.h"
 #include "../include/planificador.h"
@@ -88,32 +87,19 @@ void* manejar_conexion_cliente(void* arg) {
 
     int err = 0;
 
-    // Identificar tipo de cliente usando deserialización de string
-    char tipo_cliente_str[64];
-    const int err_tipo = recibir_tipo_cliente(cliente_fd, tipo_cliente_str, sizeof(tipo_cliente_str), estado->logger);
+    // Identificar tipo de cliente
+    t_tipo_cliente tipo_cliente = identificar_cliente(cliente_fd, estado->logger);
 
-    if (err_tipo != 0) {
-        if (err_tipo == -2) {
-            log_debug(estado->logger, "Cliente cerró la conexión antes de identificarse (FD: %d)", cliente_fd);
-        } else {
-            log_error(estado->logger, "Error al identificar tipo de cliente (FD: %d)", cliente_fd);
-        }
+    if (tipo_cliente == ERROR) {
+        log_error(estado->logger, "Error al identificar tipo de cliente (FD: %d)", cliente_fd);
         cerrar_socket(cliente_fd, estado->logger);
-        return (void*)-1; // Retornar error
+        return (void*)-1;
     }
 
-    log_debug(estado->logger, "Tipo de cliente recibido: '%s' (FD: %d)", tipo_cliente_str, cliente_fd);
-
-    // Convertir string a enum para compatibilidad
-    t_tipo_cliente tipo_cliente;
-    if (strcmp(tipo_cliente_str, "NEW_QUERY_CONTROL") == 0) {
-        tipo_cliente = NEW_QUERY_CONTROL;
-    } else if (strcmp(tipo_cliente_str, "NEW_WORKER") == 0) {
-        tipo_cliente = NEW_WORKER;
-    } else {
-        log_error(estado->logger, "Tipo de cliente desconocido: '%s' (FD: %d)", tipo_cliente_str, cliente_fd);
+    if (tipo_cliente == DESCONEXION) {
+        log_warning(estado->logger, "Cliente cerró la conexión antes de identificarse (FD: %d)", cliente_fd);
         cerrar_socket(cliente_fd, estado->logger);
-        return (void*)-1; // Retornar error
+        return (void*)-1;
     }
 
     switch (tipo_cliente)
@@ -159,8 +145,6 @@ void* manejar_conexion_cliente(void* arg) {
         }
     case NEW_WORKER:
         {
-            // TODO: Revisar
-
             // Crear estructura de conexión
             t_conexion_worker* nueva_conexion = malloc(sizeof(t_conexion_worker));
             if (nueva_conexion == NULL) {

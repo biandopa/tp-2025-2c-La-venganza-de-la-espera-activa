@@ -207,19 +207,36 @@ int recibir_mensaje_mejorado(const int socket_fd, void* buffer, size_t tamaño, 
     return 0; // Éxito
 }
 
+int enviar_tipo_cliente(const int socket_fd, t_tipo_cliente tipo, t_log* logger) {
+    const ssize_t bytes_enviados = send(socket_fd, &tipo, sizeof(t_tipo_cliente), 0);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar tipo de cliente");
+        return -1;
+    }
+
+    if (bytes_enviados != sizeof(t_tipo_cliente)) {
+        log_error(logger, "No se enviaron todos los bytes del tipo de cliente");
+        return -1;
+    }
+
+    log_debug(logger, "Tipo de cliente enviado exitosamente: %d", tipo);
+    return 0;
+}
+
 t_tipo_cliente identificar_cliente(const int socket_fd, t_log* logger) {
     t_tipo_cliente cliente;
     const ssize_t bytes_recibidos = recv(socket_fd, &cliente, sizeof(t_tipo_cliente), 0);
     if (bytes_recibidos == -1) {
         log_error(logger, "Error al identificar cliente");
-        return -1;
+        return ERROR;
     }
 
     if (bytes_recibidos == 0) {
         log_debug(logger, "La conexión fue cerrada por el cliente");
-        return -2; // Indicar que la conexión se cerró
+        return DESCONEXION;
     }
 
+    log_debug(logger, "Cliente identificado con tipo: %d", cliente);
     return cliente;
 }
 

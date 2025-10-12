@@ -53,19 +53,3 @@ int recibir_mensaje_de_master(int socket_fd, t_mensaje_a_master* mensaje, t_log*
     return deserializar_mensaje_de_master(buffer, sizeof(buffer), mensaje);
 }
 
-ssize_t enviar_tipo_cliente(int socket_fd, const char* tipo_cliente, t_log* logger) {
-    if (tipo_cliente == NULL) {
-        return -1;
-    }
-
-    char buffer[512] = {0};
-
-    const ssize_t bytes_serializados = serializar_string(tipo_cliente, buffer, sizeof(buffer));
-    
-    if (bytes_serializados == -1) {
-        log_error(logger, "Error al serializar tipo de cliente");
-        return -1;
-    }
-
-    return enviar_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
-}

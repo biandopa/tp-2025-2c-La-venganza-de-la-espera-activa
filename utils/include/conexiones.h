@@ -1,7 +1,6 @@
 #ifndef CONEXIONES_H_
 #define CONEXIONES_H_
 
-#include <sys/types.h>
 #include <commons/log.h>
 
 typedef enum
@@ -87,10 +86,19 @@ ssize_t recibir_mensaje(int socket_fd, char* buffer, size_t tam_buffer, t_log* l
 int recibir_mensaje_mejorado(int socket_fd, void* buffer, size_t tamaño, t_log* logger);
 
 /**
+ * @brief Envía el tipo de cliente a través del socket usando el enum
+ * @param socket_fd File descriptor del socket
+ * @param tipo Tipo de cliente a enviar (enum t_tipo_cliente)
+ * @param logger Logger para registrar información
+ * @return 0 si es exitoso, -1 en caso de error
+ */
+int enviar_tipo_cliente(int socket_fd, t_tipo_cliente tipo, t_log* logger);
+
+/**
  * @brief Identifica el tipo de cliente conectado a través del socket
  * @param socket_fd File descriptor del socket
  * @param logger Logger para registrar información
- * @return Tipo de cliente identificado, o ERROR en caso de error
+ * @return Tipo de cliente identificado, DESCONEXION si se cerró, o ERROR en caso de error
  */
 t_tipo_cliente identificar_cliente(int socket_fd, t_log* logger);
 
