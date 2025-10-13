@@ -82,26 +82,15 @@ void* manejar_conexion_worker(void* arg) {
     log_info(estado->logger, "##Se conecta el Worker %s - Cantidad de Workers: %d",
              worker_id, estado->worker_count);
 
-    // Recibir y procesar mensajes del worker
-    recibir_mensaje_worker(nueva_conexion, estado);
-
-    // Limpiar recursos de la conexión
-    nueva_conexion->activa = 0;
-    cerrar_socket(nueva_conexion->cliente_fd, estado->logger);
-
-    // Remover conexión de la lista
-    pthread_mutex_lock(&estado->mutex_conexiones_worker);
-    for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
-        if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
-            list_remove(estado->conexiones_activas_worker, i);
-            break;
-        }
-    }
-    estado->worker_count--;
-    pthread_mutex_unlock(&estado->mutex_conexiones_worker);
-
-    log_debug(estado->logger, "## Thread de conexión de Worker finalizado exitosamente (FD: %d)", cliente_fd);
-    free(nueva_conexion);
+    // Nota: No llamar a recibir_mensaje_worker() aquí
+    // El Worker NO envía mensajes proactivamente al Storage
+    // El Worker enviará solicitudes (CREATE, READ, WRITE, etc.) cuando ejecute instrucciones
+    // El Storage procesará esas solicitudes bajo demanda usando el FD de la conexión
+    
+    // El thread termina aquí - la conexión permanece en la lista
+    // y será usada cuando el Worker envíe operaciones
+    
+    log_debug(estado->logger, "## Worker %s registrado exitosamente (FD: %d)", worker_id, cliente_fd);
     return NULL;
 }
 

@@ -192,25 +192,17 @@ void* manejar_conexion_cliente(void* arg) {
             list_add(estado->conexiones_activas_worker, nueva_conexion);
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
-            log_debug(estado->logger, "## Nueva conexión de Worker '%s' establecida (FD: %d)", 
+            // TODO: Cambiar a log_debug
+            log_info(estado->logger, "## Se conecta el Worker %s - FD: %d", 
                      nueva_conexion->worker_id, cliente_fd);
 
-            recibir_mensaje_worker(nueva_conexion, estado);
-
-            // Marcar conexión como inactiva y remover de la lista
-            if (!nueva_conexion->activa) {
-                pthread_mutex_lock(&estado->mutex_conexiones_worker);
-                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
-                    if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
-                        list_remove(estado->conexiones_activas_worker, i);
-                        break;
-                    }
-                }
-                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
-                log_debug(estado->logger, "## Worker '%s' desconectado (FD: %d)", 
-                         nueva_conexion->worker_id, cliente_fd);
-                free(nueva_conexion);
-            }
+            // Nota: No llamar a recibir_mensaje_worker() aquí
+            // El Worker esperará pasivamente a recibir queries del Master
+            // El Master enviará queries cuando sea necesario, y el Worker responderá
+            // No necesitamos un thread bloqueado esperando mensajes del Worker
+            
+            // El thread termina aquí - la conexión permanece en la lista
+            // y será usada por el planificador cuando asigne queries
             break;
         }
     default:
