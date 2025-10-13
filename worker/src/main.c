@@ -159,10 +159,12 @@ int main(const int argc, char* argv[]) {
     // Cerrar conexiones
     if (estado->conexion_storage != NULL) {
         cerrar_conexion_storage(estado->conexion_storage, logger);
+        estado->conexion_storage = NULL;
     }
     
     if (estado->conexion_master != NULL) {
         cerrar_conexion_master(estado->conexion_master, logger);
+        estado->conexion_master = NULL;
     }
 
     // Limpiar recursos
