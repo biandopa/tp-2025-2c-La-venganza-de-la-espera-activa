@@ -7,6 +7,19 @@
 #include "../include/memoria.h"
 #include "../include/operaciones.h"
 
+comando_t obtener_comando(const char* comando) {
+    if (strcmp(comando, "CREATE") == 0) return CMD_CREATE;
+    if (strcmp(comando, "TRUNCATE") == 0) return CMD_TRUNCATE;
+    if (strcmp(comando, "WRITE") == 0) return CMD_WRITE;
+    if (strcmp(comando, "READ") == 0) return CMD_READ;
+    if (strcmp(comando, "TAG") == 0) return CMD_TAG;
+    if (strcmp(comando, "COMMIT") == 0) return CMD_COMMIT;
+    if (strcmp(comando, "FLUSH") == 0) return CMD_FLUSH;
+    if (strcmp(comando, "DELETE") == 0) return CMD_DELETE;
+    if (strcmp(comando, "END") == 0) return CMD_END;
+    return CMD_UNKNOWN;
+}
+
 void liberar_lista_instrucciones(t_list* instrucciones) {
     if (instrucciones == NULL) {
         return;
@@ -129,25 +142,26 @@ int ejecutar_instruccion(t_worker_estado* estado, const char* instruccion) {
     }
 
     // Ejecutar según el comando
-    if (strcmp(comando, "CREATE") == 0) {
+    switch (obtener_comando(comando)) {
+    case CMD_CREATE:
         return ejecutar_create(estado, instruccion);
-    } else if (strcmp(comando, "TRUNCATE") == 0) {
+    case CMD_TRUNCATE:
         return ejecutar_truncate(estado, instruccion);
-    } else if (strcmp(comando, "WRITE") == 0) {
+    case CMD_WRITE:
         return ejecutar_write(estado, instruccion);
-    } else if (strcmp(comando, "READ") == 0) {
+    case CMD_READ:
         return ejecutar_read(estado, instruccion);
-    } else if (strcmp(comando, "TAG") == 0) {
+    case CMD_TAG:
         return ejecutar_tag(estado, instruccion);
-    } else if (strcmp(comando, "COMMIT") == 0) {
+    case CMD_COMMIT:
         return ejecutar_commit(estado, instruccion);
-    } else if (strcmp(comando, "FLUSH") == 0) {
+    case CMD_FLUSH:
         return ejecutar_flush(estado, instruccion);
-    } else if (strcmp(comando, "DELETE") == 0) {
+    case CMD_DELETE:
         return ejecutar_delete(estado, instruccion);
-    } else if (strcmp(comando, "END") == 0) {
+    case CMD_END:
         return ejecutar_end(estado, instruccion);
-    } else {
+    default:
         log_error(estado->logger, "Comando no reconocido: %s", comando);
         return -1;
     }

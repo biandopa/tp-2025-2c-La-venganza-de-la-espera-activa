@@ -3,6 +3,19 @@
 
 #include "tipos.h"
 
+typedef enum {
+    CMD_CREATE,
+    CMD_TRUNCATE,
+    CMD_WRITE,
+    CMD_READ,
+    CMD_TAG,
+    CMD_COMMIT,
+    CMD_FLUSH,
+    CMD_DELETE,
+    CMD_END,
+    CMD_UNKNOWN
+} comando_t;
+
 /**
  * @brief Libera la lista de instrucciones y toda la memoria asociada
  * @param instrucciones Lista de instrucciones a liberar
