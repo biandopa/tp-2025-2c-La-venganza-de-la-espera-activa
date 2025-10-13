@@ -121,19 +121,7 @@ int conectar_a_servidor(char* ip, char* puerto, t_log* logger) {
     return cliente_fd;
 }
 
-ssize_t enviar_mensaje(const int socket_fd, const char* mensaje, t_log* logger) {
-    const ssize_t bytes_enviados = send(socket_fd, mensaje, strlen(mensaje), 0);
-    
-    if (bytes_enviados == -1) {
-        log_error(logger, "Error al enviar mensaje");
-        return -1;
-    }
-    
-    log_debug(logger, "Mensaje enviado (%zd bytes): %s", bytes_enviados, mensaje);
-    return bytes_enviados;
-}
-
-ssize_t enviar_mensaje_mejorado(const int socket_fd, const void* mensaje, size_t tamaño, t_log* logger) {
+ssize_t enviar_mensaje(const int socket_fd, const void* mensaje, size_t tamaño, t_log* logger) {
     const ssize_t bytes_enviados = send(socket_fd, mensaje, tamaño, 0);
 
     if (bytes_enviados == -1) {
@@ -149,27 +137,7 @@ ssize_t enviar_mensaje_mejorado(const int socket_fd, const void* mensaje, size_t
     return bytes_enviados;
 }
 
-ssize_t recibir_mensaje(const int socket_fd, char* buffer, const size_t tam_buffer, t_log* logger) {
-    const ssize_t bytes_recibidos = recv(socket_fd, buffer, tam_buffer - 1, 0);
-    
-    if (bytes_recibidos == -1) {
-        log_error(logger, "Error al recibir mensaje");
-        return -1;
-    }
-
-    if (bytes_recibidos == 0) {
-        log_debug(logger, "La conexión fue cerrada por el otro extremo");
-        return -2; // Indicar que la conexión se cerró
-    }
-
-    buffer[bytes_recibidos] = '\0';  // Null-terminate string
-    log_debug(logger, "Mensaje recibido (%zd bytes): %s", bytes_recibidos, buffer);
-    
-    return bytes_recibidos;
-}
-
-// TODO: Usar esta función en lugar de la anterior para poder manejar estructurar en lugar de chars (Me dio fiaca cambiarla en todos lados)
-int recibir_mensaje_mejorado(const int socket_fd, void* buffer, size_t tamaño, t_log* logger)
+int recibir_mensaje(const int socket_fd, void* buffer, size_t tamaño, t_log* logger)
 {
     log_debug(logger, "Intentando recibir mensaje de %zd bytes en socket FD %d", tamaño, socket_fd);
     

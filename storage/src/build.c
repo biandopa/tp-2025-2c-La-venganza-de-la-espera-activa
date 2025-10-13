@@ -110,7 +110,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
                 resultado = -1;
             } 
             */
-            t_creacion_file file = crear_file(solicitud);
+            crear_file(solicitud);
             break;
         }
 
@@ -224,7 +224,8 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
     }
     
     // Enviar respuesta al worker
-    if (enviar_mensaje(conexion->cliente_fd, respuesta, estado->logger) <= 0) {
+    const ssize_t bytes_enviados = enviar_mensaje(conexion->cliente_fd, respuesta, strlen(respuesta), estado->logger);
+    if (bytes_enviados <= 0) {
         log_error(estado->logger, "Error al enviar respuesta a Worker %s", conexion->worker_id);
         resultado = -1;
     } else {

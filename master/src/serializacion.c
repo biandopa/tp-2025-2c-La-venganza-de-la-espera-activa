@@ -30,7 +30,7 @@ int recibir_mensaje_de_query_control(int socket_fd, t_mensaje_a_master* mensaje,
     }
 
     char buffer[sizeof(t_mensaje_a_master)];
-    int resultado = recibir_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
+    int resultado = recibir_mensaje(socket_fd, buffer, sizeof(buffer), logger);
     
     if (resultado != 0) {
         return resultado; // Propagar error (-1 o -2)
@@ -65,7 +65,7 @@ int recibir_mensaje_de_worker(int socket_fd, t_mensaje_worker* mensaje, t_log* l
     }
 
     char buffer[sizeof(t_mensaje_worker)];
-    int resultado = recibir_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
+    int resultado = recibir_mensaje(socket_fd, buffer, sizeof(buffer), logger);
     
     if (resultado != 0) {
         return resultado; // Propagar error (-1 o -2)
@@ -87,7 +87,7 @@ ssize_t enviar_mensaje_a_worker_serializado(int socket_fd, const t_mensaje_worke
         return -1;
     }
 
-    return enviar_mensaje_mejorado(socket_fd, buffer, bytes_serializados, logger);
+    return enviar_mensaje(socket_fd, buffer, bytes_serializados, logger);
 }
 
 /* ========================== SERIALIZACIÓN MENSAJE A WORKER ========================== */
@@ -114,6 +114,6 @@ ssize_t enviar_query_a_worker(int socket_fd, const t_mensaje_a_worker* mensaje, 
         return -1;
     }
 
-    return enviar_mensaje_mejorado(socket_fd, buffer, bytes_serializados, logger);
+    return enviar_mensaje(socket_fd, buffer, bytes_serializados, logger);
 }
 

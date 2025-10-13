@@ -194,7 +194,7 @@ int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, cons
         return -1;
     }
 
-    const ssize_t bytes_enviados = enviar_mensaje_mejorado(query->cliente_fd, mensaje, strlen(mensaje) + 1, estado->logger);
+    const ssize_t bytes_enviados = enviar_mensaje(query->cliente_fd, mensaje, strlen(mensaje) + 1, estado->logger);
     if (bytes_enviados == -1) {
         log_error(estado->logger, "Error al enviar mensaje al Query Control (Query ID: %d)", query->id);
         return -1;
@@ -208,7 +208,7 @@ void enviar_mensaje_a_worker(const int cliente_fd, t_log* logger, const char* co
     char mensaje_envio[512];
     snprintf(mensaje_envio, sizeof(mensaje_envio), "{\"archivo\":\"%s\", \"contenido\":\"%s\"}",
              archivo_query, contenido_query);
-    enviar_mensaje_mejorado(cliente_fd, mensaje_envio, strlen(mensaje_envio) + 1, logger);
+    enviar_mensaje(cliente_fd, mensaje_envio, strlen(mensaje_envio) + 1, logger);
 
     log_debug(logger, "## Enviando al Query Control el archivo %s con contenido: %s",
              archivo_query, contenido_query);

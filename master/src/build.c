@@ -164,7 +164,7 @@ void* manejar_conexion_cliente(void* arg) {
             // Recibir el worker_id del worker
             t_mensaje_worker_id worker_id_msg;
             char buffer[sizeof(t_mensaje_worker_id)];
-            const int resultado = recibir_mensaje_mejorado(cliente_fd, buffer, sizeof(buffer), estado->logger);
+            const int resultado = recibir_mensaje(cliente_fd, buffer, sizeof(buffer), estado->logger);
             
             if (resultado != 0) {
                 log_error(estado->logger, "Error al recibir worker_id del Worker (FD: %d)", cliente_fd);

@@ -47,15 +47,6 @@ int aceptar_conexion(int server_fd, t_log* logger);
 int conectar_a_servidor(char* ip, char* puerto, t_log* logger);
 
 /**
- * @brief Envía un mensaje a través de un socket
- * @param socket_fd File descriptor del socket
- * @param mensaje Mensaje a enviar
- * @param logger Logger para registrar información
- * @return Número de bytes enviados, o -1 en caso de error
- */
-ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger);
-
-/**
  * @brief Envía un mensaje a través de un socket (versión mejorada para estructuras)
  * @param socket_fd File descriptor del socket
  * @param mensaje Puntero al mensaje a enviar
@@ -63,17 +54,7 @@ ssize_t enviar_mensaje(int socket_fd, const char* mensaje, t_log* logger);
  * @param logger Logger para registrar información
  * @return Número de bytes enviados, o -1 en caso de error
  */
-ssize_t enviar_mensaje_mejorado(int socket_fd, const void* mensaje, size_t tamaño, t_log* logger);
-
-/**
- * @brief Recibe un mensaje a través de un socket
- * @param socket_fd File descriptor del socket
- * @param buffer Buffer donde se almacenará el mensaje recibido
- * @param tam_buffer Tamaño del buffer
- * @param logger Logger para registrar información
- * @return Número de bytes recibidos, 0 si la conexión se cerró, o -1 en caso de error
- */
-ssize_t recibir_mensaje(int socket_fd, char* buffer, size_t tam_buffer, t_log* logger);
+ssize_t enviar_mensaje(int socket_fd, const void* mensaje, size_t tamaño, t_log* logger);
 
 /**
  * @brief Recibe un mensaje a través de un socket y lo almacena en un buffer
@@ -83,7 +64,7 @@ ssize_t recibir_mensaje(int socket_fd, char* buffer, size_t tam_buffer, t_log* l
  * @param logger Logger para registrar información
  * @return -2 si la conexión se cerró, -1 en caso de error o 0 si fue exitoso
  */
-int recibir_mensaje_mejorado(int socket_fd, void* buffer, size_t tamaño, t_log* logger);
+int recibir_mensaje(int socket_fd, void* buffer, size_t tamaño, t_log* logger);
 
 /**
  * @brief Envía el tipo de cliente a través del socket usando el enum

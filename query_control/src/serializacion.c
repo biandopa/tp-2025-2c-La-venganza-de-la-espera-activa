@@ -35,7 +35,7 @@ ssize_t enviar_mensaje_a_master(int socket_fd, const t_mensaje_a_master* mensaje
         return -1;
     }
 
-    return enviar_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
+    return enviar_mensaje(socket_fd, buffer, sizeof(buffer), logger);
 }
 
 int recibir_mensaje_de_master(int socket_fd, t_mensaje_a_master* mensaje, t_log* logger) {
@@ -44,7 +44,7 @@ int recibir_mensaje_de_master(int socket_fd, t_mensaje_a_master* mensaje, t_log*
     }
 
     char buffer[sizeof(t_mensaje_a_master)];
-    int resultado = recibir_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
+    int resultado = recibir_mensaje(socket_fd, buffer, sizeof(buffer), logger);
     
     if (resultado != 0) {
         return resultado; // Propagar error (-1 o -2)

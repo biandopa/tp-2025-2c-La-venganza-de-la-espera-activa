@@ -96,6 +96,8 @@ int main(int argc, char* argv[]) {
     ssize_t bytes_recibidos;
 
     while ((bytes_recibidos = recibir_mensaje(master_fd, buffer, sizeof(buffer), logger)) > 0) {
+        // Asegurar null-terminator
+        buffer[bytes_recibidos] = '\0';
         log_debug(logger, "Mensaje recibido del Master: %s", buffer);
 
         // Si el mensaje indica finalización, salir del bucle
