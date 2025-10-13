@@ -12,6 +12,13 @@ typedef struct t_worker_estado t_worker_estado;
 typedef struct t_conexion_storage t_conexion_storage;
 typedef struct t_conexion_master t_conexion_master;
 
+/* -------------------------- Query Worker ---------------------------------- */
+typedef struct {
+    int pid;
+    char* archivo_query;
+    int pc;
+} t_query_worker;
+
 /* -------------------------- Mensajes ---------------------------------- */
 
 // Estructura para enviar el mensaje con su ID
@@ -25,6 +32,14 @@ struct t_mensaje_de_master {
     int pc;
     char path_query[256];
 };
+
+// Estructura para enviar resultado al Master después de ejecutar una query
+typedef struct {
+    int query_id;
+    int pc;
+    char estado[16];       // "OK", "ERROR", "INTERRUPTED"
+    char resultado[256];   // Mensaje de resultado o error
+} t_mensaje_resultado_worker;
 
 /* -------------------------- Conexiones ---------------------------------- */
 
@@ -40,28 +55,6 @@ struct t_conexion_master {
     int master_fd;
     char worker_id[16];
     int activa;              // 1 si la conexión está activa, 0 si se cerró
-};
-
-/* -------------------------- Estado Global del Worker ---------------------------- */
-
-// Estructura global para gestionar el estado del Worker
-struct t_worker_estado {
-    char worker_id[16];      // ID del worker
-    t_log* logger;           // Logger del worker
-    int running;             // Flag para controlar el bucle principal
-    
-    // Conexiones
-    t_conexion_storage* conexion_storage;
-    t_conexion_master* conexion_master;
-    
-    // Memoria interna
-    void* memoria_interna;   // t_memoria_interna* (void* para evitar dependencias circulares)
-    
-    // Configuración
-    int tam_memoria;
-    int tam_pagina;
-    char path_queries[256];
-    int retardo_memoria; // en milisegundos
 };
 
 /* -------------------------- Memoria Interna con Paginación ---------------------------- */
@@ -84,11 +77,27 @@ typedef struct {
     int bloque;           // número de marco (posición en memoria física)
 } t_entrada_pagina;
 
-/**
- * @brief Crea un mensaje para enviar al Master
- * @param worker_id ID del worker
- * @return Puntero al mensaje creado
- */
-t_mensaje_worker_id* crear_mensaje_a_master(const char* worker_id);
+
+/* -------------------------- Estado Global del Worker ---------------------------- */
+
+// Estructura global para gestionar el estado del Worker
+struct t_worker_estado {
+    char worker_id[16];      // ID del worker
+    t_log* logger;           // Logger del worker
+    int running;             // Flag para controlar el bucle principal
+    
+    // Conexiones
+    t_conexion_storage* conexion_storage;
+    t_conexion_master* conexion_master;
+    
+    // Memoria interna
+    t_memoria_interna* memoria_interna;
+    
+    // Configuración
+    int tam_memoria;
+    int tam_pagina;
+    char path_queries[256];
+    int retardo_memoria; // en milisegundos
+};
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H
