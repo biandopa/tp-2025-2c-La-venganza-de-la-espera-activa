@@ -40,21 +40,29 @@ t_conexion_storage* conectar_a_storage(char* ip_storage, char* puerto_storage, c
         return NULL;
     }
 
-    // Enviar worker_id como string simple
+    // Enviar worker_id
     log_debug(logger, "Enviando worker_id al Storage: '%s'", worker_id);
     
-    // Enviar ID del Worker al Storage
-    t_mensaje_worker_id worker_id_msg = {0};
-    strncpy(worker_id_msg.worker_id, worker_id, sizeof(worker_id_msg.worker_id) - 1);
-    worker_id_msg.worker_id[sizeof(worker_id_msg.worker_id) - 1] = '\0';
-
-    if (enviar_mensaje_a_storage(conexion, &worker_id_msg, sizeof(worker_id_msg), logger) == -1) {
+    // Serializar el worker_id como string (longitud + datos)
+    char buffer[256];
+    const ssize_t bytes_serializados = serializar_string(worker_id, buffer, sizeof(buffer));
+    
+    if (bytes_serializados == -1) {
+        log_error(logger, "Error al serializar worker_id");
+        cerrar_socket(storage_fd, logger);
+        free(conexion);
+        return NULL;
+    }
+    
+    // Enviar el string serializado
+    const ssize_t bytes_enviados = enviar_mensaje(storage_fd, buffer, bytes_serializados, logger);
+    if (bytes_enviados == -1) {
         log_error(logger, "Error al enviar ID del Worker al Storage");
         cerrar_socket(storage_fd, logger);
         free(conexion);
         return NULL;
     }
-    log_debug(logger, "Worker_id enviado exitosamente al Storage");
+    log_debug(logger, "Worker_id enviado exitosamente al Storage (%zd bytes)", bytes_enviados);
 
     return conexion;
 }
