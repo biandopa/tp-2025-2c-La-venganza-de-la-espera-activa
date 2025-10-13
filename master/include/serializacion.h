@@ -71,4 +71,24 @@ int recibir_mensaje_de_worker(int socket_fd, t_mensaje_worker* mensaje, t_log* l
  */
 ssize_t enviar_mensaje_a_worker_serializado(int socket_fd, const t_mensaje_worker* mensaje, t_log* logger);
 
+/* ========================== SERIALIZACIÓN MENSAJE A WORKER ========================== */
+
+/**
+ * @brief Serializa una estructura t_mensaje_a_worker para enviar del Master al Worker
+ * @param mensaje Puntero a la estructura a serializar
+ * @param buffer Buffer donde se almacenarán los bytes serializados
+ * @param tam_buffer Tamaño del buffer de destino
+ * @return Número de bytes serializados, o -1 en caso de error
+ */
+ssize_t serializar_mensaje_a_worker(const t_mensaje_a_worker* mensaje, char* buffer, size_t tam_buffer);
+
+/**
+ * @brief Envía un mensaje del Master a un Worker (incluye serialización automática)
+ * @param socket_fd File descriptor del socket del worker
+ * @param mensaje Estructura a enviar (información de la query a ejecutar)
+ * @param logger Logger para registrar información
+ * @return Número de bytes enviados, o -1 en caso de error
+ */
+ssize_t enviar_query_a_worker(int socket_fd, const t_mensaje_a_worker* mensaje, t_log* logger);
+
 #endif /* SERIALIZACION_MASTER_H_ */

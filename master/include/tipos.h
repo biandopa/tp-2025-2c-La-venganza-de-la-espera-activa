@@ -19,6 +19,11 @@ typedef struct t_mensaje_worker t_mensaje_worker;
 typedef struct t_master_estado t_master_estado;
 typedef struct t_thread_conexion_args t_thread_args;
 
+// Estructura para recibir el ID del worker (debe coincidir con la del worker)
+typedef struct {
+    char worker_id[10];
+} t_mensaje_worker_id;
+
 /* ----------------------- Queries ---------------------------------- */
 // Estructura para representar una query
 struct t_query {
@@ -44,7 +49,7 @@ struct t_conexion_query_control {
 struct t_conexion_worker {
     int cliente_fd;
     pthread_t thread_id;
-    // TODO: Agregar los campos que faltan
+    char worker_id[16];       // ID del worker conectado
     t_query* query_asignada;  // Query actualmente ejecutándose en este worker (NULL si está libre)
     int activa;               // 1 si la conexión está activa, 0 si se cerró
 };
@@ -58,12 +63,20 @@ struct t_mensaje_a_master {
 };
 
 
-// Estructura para recibir el mensaje de Worker (TODO: Completar correctamente)
+// Estructura para recibir el mensaje de Worker
 struct t_mensaje_worker {
     int id_query;
     char estado[16];
     char resultado[256];
 };
+
+// Estructura para enviar mensajes del Master a los Workers
+typedef struct {
+    char worker_id[10];
+    int query_id;
+    int pc;
+    char path_query[256];
+} t_mensaje_a_worker;
 
 /* -------------------------- Estado Global de Master ---------------------------- */
 

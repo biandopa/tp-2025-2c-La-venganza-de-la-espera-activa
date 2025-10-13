@@ -1,6 +1,7 @@
 #include "../include/build.h"
 #include <pthread.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include "../../utils/include/conexiones.h"
 #include "../include/planificador.h"
@@ -88,7 +89,7 @@ void* manejar_conexion_cliente(void* arg) {
     int err = 0;
 
     // Identificar tipo de cliente
-    t_tipo_cliente tipo_cliente = identificar_cliente(cliente_fd, estado->logger);
+    const t_tipo_cliente tipo_cliente = identificar_cliente(cliente_fd, estado->logger);
 
     if (tipo_cliente == ERROR) {
         log_error(estado->logger, "Error al identificar tipo de cliente (FD: %d)", cliente_fd);
@@ -158,13 +159,41 @@ void* manejar_conexion_cliente(void* arg) {
             nueva_conexion->thread_id = pthread_self();
             nueva_conexion->query_asignada = NULL;
             nueva_conexion->activa = 1;
+            memset(nueva_conexion->worker_id, 0, sizeof(nueva_conexion->worker_id));
+
+            // Recibir el worker_id del worker
+            t_mensaje_worker_id worker_id_msg;
+            char buffer[sizeof(t_mensaje_worker_id)];
+            const int resultado = recibir_mensaje_mejorado(cliente_fd, buffer, sizeof(buffer), estado->logger);
+            
+            if (resultado != 0) {
+                log_error(estado->logger, "Error al recibir worker_id del Worker (FD: %d)", cliente_fd);
+                cerrar_socket(cliente_fd, estado->logger);
+                free(nueva_conexion);
+                err = -1;
+                break;
+            }
+
+            // Deserializar el worker_id
+            if (deserializar_estructura(buffer, sizeof(buffer), &worker_id_msg, sizeof(t_mensaje_worker_id)) != 0) {
+                log_error(estado->logger, "Error al deserializar worker_id del Worker (FD: %d)", cliente_fd);
+                cerrar_socket(cliente_fd, estado->logger);
+                free(nueva_conexion);
+                err = -1;
+                break;
+            }
+
+            // Almacenar el worker_id en la estructura de conexión
+            strncpy(nueva_conexion->worker_id, worker_id_msg.worker_id, sizeof(nueva_conexion->worker_id) - 1);
+            nueva_conexion->worker_id[sizeof(nueva_conexion->worker_id) - 1] = '\0';
 
             // Agregar conexión a la lista
             pthread_mutex_lock(&estado->mutex_conexiones_worker);
             list_add(estado->conexiones_activas_worker, nueva_conexion);
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
-            log_debug(estado->logger, "## Nueva conexión de Worker establecida (FD: %d) - TODO: Implementar", cliente_fd);
+            log_debug(estado->logger, "## Nueva conexión de Worker '%s' establecida (FD: %d)", 
+                     nueva_conexion->worker_id, cliente_fd);
 
             recibir_mensaje_worker(nueva_conexion, estado);
 
@@ -178,6 +207,8 @@ void* manejar_conexion_cliente(void* arg) {
                     }
                 }
                 pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+                log_debug(estado->logger, "## Worker '%s' desconectado (FD: %d)", 
+                         nueva_conexion->worker_id, cliente_fd);
                 free(nueva_conexion);
             }
             break;

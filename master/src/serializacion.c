@@ -90,3 +90,30 @@ ssize_t enviar_mensaje_a_worker_serializado(int socket_fd, const t_mensaje_worke
     return enviar_mensaje_mejorado(socket_fd, buffer, bytes_serializados, logger);
 }
 
+/* ========================== SERIALIZACIÓN MENSAJE A WORKER ========================== */
+
+ssize_t serializar_mensaje_a_worker(const t_mensaje_a_worker* mensaje, char* buffer, size_t tam_buffer) {
+    if (mensaje == NULL || buffer == NULL) {
+        return -1;
+    }
+
+    // Usar la función genérica de utils/conexiones
+    return serializar_estructura(mensaje, buffer, sizeof(t_mensaje_a_worker), tam_buffer);
+}
+
+ssize_t enviar_query_a_worker(int socket_fd, const t_mensaje_a_worker* mensaje, t_log* logger) {
+    if (mensaje == NULL) {
+        return -1;
+    }
+
+    char buffer[sizeof(t_mensaje_a_worker)];
+    ssize_t bytes_serializados = serializar_mensaje_a_worker(mensaje, buffer, sizeof(buffer));
+    
+    if (bytes_serializados == -1) {
+        log_error(logger, "Error al serializar mensaje a worker");
+        return -1;
+    }
+
+    return enviar_mensaje_mejorado(socket_fd, buffer, bytes_serializados, logger);
+}
+
