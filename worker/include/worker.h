@@ -2,7 +2,7 @@
 #define WORKER_H_
 
 #include <commons/log.h>
-#include "memoria.h"
+#include "tipos.h"
 
 typedef struct {
     int pid;
@@ -17,27 +17,25 @@ typedef struct {
  * @param archivo_query Nombre del archivo de query
  * @return Puntero a la query
  */
-t_query_worker* crear_query_worker(int pid, int pc, char* archivo_query);
+t_query_worker* crear_query_worker(int pid, int pc, const char* archivo_query);
 
 /**
  * @brief 
  * @param logger Logger para registrar errores
- * @param storage_fd File descriptor del storage
- * @param queryWorker Puntero a la query del worker
- * @param pathDeLosQueries Path donde se encuentran los queries
- * @param mem Puntero a la memoria interna
+ * @param query_worker Puntero a la query del worker
+ * @param path_queries Path donde se encuentran los queries
  */
-void buscarPathDelQuery(t_log* logger, int storage_fd, t_query_worker* queryWorker, char* pathDeLosQueries, MemoriaInterna* mem);
+char** obtener_instrucciones(t_log* logger, const t_query_worker* query_worker, const char* path_queries);
 
 /**
  * @brief Ejecuta una instrucción recibida
  * @param logger Logger para registrar errores
  * @param instrucciones Array de instrucciones
  * @param storage_fd File descriptor del storage
- * @param queryWorker Puntero a la query del worker
+ * @param query_worker Puntero a la query del worker
  * @param mem Puntero a la memoria interna
  */
-void cicloInstruccion(char** instrucciones, int storage_fd, t_query_worker* queryWorker, t_log* logger, MemoriaInterna* mem);
+void ciclo_de_instruccion(char** instrucciones, int storage_fd, t_query_worker* query_worker, t_log* logger, t_memoria_interna* mem);
 
 
 #endif /* WORKER_H_ */

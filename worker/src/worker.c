@@ -1,13 +1,11 @@
-#include "worker.h"
+#include "../include/worker.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <commons/log.h>
-#include "memoria.h"
-#include "../../utils/include/conexiones.h"
 
-t_query_worker* crear_query_worker(int pid, int pc, char* archivo_query) {
+t_query_worker* crear_query_worker(const int pid, const int pc, const char* archivo_query) {
     t_query_worker* nueva_query = malloc(sizeof(t_query_worker));
     if (nueva_query == NULL) {
         return NULL;
@@ -30,14 +28,7 @@ t_query_worker* crear_query_worker(int pid, int pc, char* archivo_query) {
     return nueva_query;
 }
 
-/*Para esto, el Worker tendrá un path indicado en el archivo de configuración donde se encontrarán todas las Queries. 
-Al recibir del Master la solicitud de ejecutar una nueva Query, deberá buscar el archivo en este Path para parsearlo a partir del PC indicado. 
-De ahí en más, se deberán ejecutar una por una las instrucciones, respetando el retardo configurado.*/
-
-
-//Basicamente busca el pathDelQuery y lo deja disponibilizado para usar
-//Inicia el ciclo de instruccion
-void buscarPathDelQuery(t_log* logger,int storage_fd, t_query_worker* queryWorker, char* pathDeLosQueries, MemoriaInterna* mem)
+char** obtener_instrucciones(t_log* logger, const t_query_worker* query_worker, const char* path_queries)
 {
     log_info(logger, "## entre al worker.c");
 
@@ -264,11 +255,10 @@ void ejecutarInstruccion(t_log* logger,int storage_fd, char* instruccion, t_quer
     log_info(logger, "## Query %d: - Instrucción realizada: %s", queryWorker->pid, instruccion);
 }
 
-//CICLO INSTRUCCION
-void cicloInstruccion(char** instrucciones, int storage_fd, t_query_worker* queryWorker, t_log* logger, MemoriaInterna* mem) {
-    while (instrucciones && instrucciones[queryWorker->pc]) {
-        ejecutarInstruccion(logger, storage_fd, instrucciones[queryWorker->pc], queryWorker, mem);
-        queryWorker->pc++;
+void ciclo_de_instruccion(char** instrucciones, const int storage_fd, t_query_worker* query_worker, t_log* logger, t_memoria_interna* mem) {
+    while (instrucciones && instrucciones[query_worker->pc]) {
+        ejecutarInstruccion(logger, storage_fd, instrucciones[query_worker->pc], query_worker, mem);
+        query_worker->pc++;
         // Verificar interrupciones después de cada instrucción
     }
 }
