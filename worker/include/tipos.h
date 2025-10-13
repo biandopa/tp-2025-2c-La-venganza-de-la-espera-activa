@@ -6,16 +6,24 @@
 #include <commons/collections/list.h>
 
 // Forward declarations
-typedef struct t_mensaje_a_master t_mensaje_a_master;
+typedef struct t_mensaje_worker_id t_mensaje_worker_id;
+typedef struct t_mensaje_de_master t_mensaje_de_master;
 typedef struct t_worker_estado t_worker_estado;
 typedef struct t_conexion_storage t_conexion_storage;
 typedef struct t_conexion_master t_conexion_master;
 
 /* -------------------------- Mensajes ---------------------------------- */
 
-// Estructura para recibir el mensaje de Query Control
-struct t_mensaje_a_master {
+// Estructura para enviar el mensaje con su ID
+struct t_mensaje_worker_id {
     char worker_id[10];
+};
+
+struct t_mensaje_de_master {
+    char worker_id[10];
+    int query_id;
+    int pc;
+    char path_query[256];
 };
 
 /* -------------------------- Conexiones ---------------------------------- */
@@ -81,6 +89,6 @@ typedef struct {
  * @param worker_id ID del worker
  * @return Puntero al mensaje creado
  */
-t_mensaje_a_master* crear_mensaje_a_master(const char* worker_id);
+t_mensaje_worker_id* crear_mensaje_a_master(const char* worker_id);
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H

@@ -27,7 +27,7 @@ void cerrar_conexion_master(t_conexion_master* conexion, t_log* logger);
  * @param logger Logger para registrar información
  * @return Número de bytes enviados, o -1 en caso de error
  */
-ssize_t enviar_mensaje_a_master(int socket_fd, const t_mensaje_a_master* mensaje, t_log* logger);
+ssize_t enviar_mensaje_a_master(int socket_fd, const t_mensaje_worker_id* mensaje, t_log* logger);
 
 /**
  * @brief Recibe un mensaje de master (incluye deserialización del mensaje)
@@ -36,6 +36,6 @@ ssize_t enviar_mensaje_a_master(int socket_fd, const t_mensaje_a_master* mensaje
  * @param logger Logger para registrar información
  * @return 0 si fue exitoso, -1 en caso de error, -2 si la conexión se cerró
  */
-int recibir_mensaje_de_master(int socket_fd, t_mensaje_a_master* mensaje, t_log* logger);
+int recibir_mensaje_de_master(int socket_fd, t_mensaje_de_master* mensaje, t_log* logger);
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_CONEXION_MASTER_H

@@ -1,9 +1,9 @@
 #include "../include/conexion_storage.h"
-#include "../../utils/include/conexiones.h"
 #include <stdlib.h>
 #include <string.h>
-#include <sys/socket.h>
 #include <arpa/inet.h>
+#include <sys/socket.h>
+#include "../../utils/include/conexiones.h"
 
 t_conexion_storage* conectar_a_storage(char* ip_storage, char* puerto_storage, const char* worker_id, t_log* logger) {
     if (ip_storage == NULL || puerto_storage == NULL || worker_id == NULL || logger == NULL) {
@@ -43,23 +43,18 @@ t_conexion_storage* conectar_a_storage(char* ip_storage, char* puerto_storage, c
     // Enviar worker_id como string simple
     log_debug(logger, "Enviando worker_id al Storage: '%s'", worker_id);
     
-    char buffer_serializado[256];
-    const ssize_t bytes_serializados = serializar_string(worker_id, buffer_serializado, sizeof(buffer_serializado));
-    if (bytes_serializados == -1) {
-        log_error(logger, "Error al serializar worker_id");
-        cerrar_socket(storage_fd, logger);
-        free(conexion);
-        return NULL;
-    }
+    // Enviar ID del Worker al Storage
+    t_mensaje_worker_id worker_id_msg = {0};
+    strncpy(worker_id_msg.worker_id, worker_id, sizeof(worker_id_msg.worker_id) - 1);
+    worker_id_msg.worker_id[sizeof(worker_id_msg.worker_id) - 1] = '\0';
 
-    const ssize_t bytes_enviados = enviar_mensaje_mejorado(storage_fd, buffer_serializado, bytes_serializados, logger);
-    if (bytes_enviados == -1) {
-        log_error(logger, "Error al enviar worker_id al Storage");
+    if (enviar_mensaje_a_storage(conexion, &worker_id_msg, logger) == -1) {
+        log_error(logger, "Error al enviar ID del Worker al Storage");
         cerrar_socket(storage_fd, logger);
         free(conexion);
         return NULL;
     }
-    log_debug(logger, "Worker_id enviado exitosamente (%zd bytes)", bytes_enviados);
+    log_debug(logger, "Worker_id enviado exitosamente al Storage");
 
     return conexion;
 }
@@ -78,32 +73,21 @@ void cerrar_conexion_storage(t_conexion_storage* conexion, t_log* logger) {
     free(conexion);
 }
 
-int enviar_mensaje_a_storage(t_conexion_storage* conexion, const char* msg, t_log* logger) {
-    if (conexion == NULL || msg == NULL || logger == NULL) {
+ssize_t enviar_mensaje_a_storage(t_conexion_storage* conexion, const t_mensaje_worker_id* mensaje, t_log* logger) {
+    if (mensaje == NULL) {
         return -1;
     }
 
-    if (!conexion->activa) {
-        log_error(logger, "Conexión con Storage no está activa");
-        return -1;
-    }
+    char buffer[sizeof(t_mensaje_worker_id)] = {0};
 
-    // Usar serialización con longitud para enviar la operación
-    char buffer_serializado[512];
-    const ssize_t bytes_serializados = serializar_string(msg, buffer_serializado, sizeof(buffer_serializado));
+    const ssize_t bytes_serializados = serializar_estructura(mensaje, buffer, sizeof(t_mensaje_worker_id), sizeof(buffer));
+
     if (bytes_serializados == -1) {
-        log_error(logger, "Error al serializar operación");
+        log_error(logger, "Error al serializar mensaje a storage");
         return -1;
     }
 
-    const ssize_t bytes_enviados = enviar_mensaje_mejorado(conexion->storage_fd, buffer_serializado, bytes_serializados, logger);
-    if (bytes_enviados == -1) {
-        log_error(logger, "Error al enviar operación al Storage");
-        return -1;
-    }
-
-    log_debug(logger, "Operación enviada exitosamente (%zd bytes)", bytes_enviados);
-    return 0;
+    return enviar_mensaje_mejorado(conexion->storage_fd, buffer, sizeof(buffer), logger);
 }
 
 ssize_t recibir_respuesta_de_storage(t_conexion_storage* conexion, char* buffer, size_t tam_buffer, t_log* logger) {
@@ -128,7 +112,8 @@ ssize_t recibir_respuesta_de_storage(t_conexion_storage* conexion, char* buffer,
             return 0;
         }
     }
-    
+
+    // Mocks
     // Deserializar la longitud
     uint32_t longitud_red;
     memcpy(&longitud_red, buffer_temp, sizeof(uint32_t));

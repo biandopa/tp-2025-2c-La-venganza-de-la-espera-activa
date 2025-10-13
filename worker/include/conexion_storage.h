@@ -21,13 +21,13 @@ t_conexion_storage* conectar_a_storage(char* ip_storage, char* puerto_storage, c
 void cerrar_conexion_storage(t_conexion_storage* conexion, t_log* logger);
 
 /**
- * @brief Envía una mensaje al Storage
+ * @brief Envía una mensaje al Storage con su ID
  * @param conexion Puntero a la conexión con Storage
- * @param msg Operación a enviar (ej: "CREATE tabla:version")
+ * @param mensaje Operación a enviar (ej: "CREATE tabla:version")
  * @param logger Logger para registrar información
  * @return 0 si fue exitoso, -1 en caso de error
  */
-int enviar_mensaje_a_storage(t_conexion_storage* conexion, const char* msg, t_log* logger);
+ssize_t enviar_mensaje_a_storage(t_conexion_storage* conexion, const t_mensaje_worker_id* mensaje, t_log* logger);
 
 /**
  * @brief Recibe una respuesta del Storage
