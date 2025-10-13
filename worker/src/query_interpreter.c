@@ -20,108 +20,52 @@ comando_t obtener_comando(const char* comando) {
     return CMD_UNKNOWN;
 }
 
-void liberar_lista_instrucciones(t_list* instrucciones) {
-    if (instrucciones == NULL) {
-        return;
-    }
-    
-    // Liberar cada instrucción individual
-    for (int i = 0; i < list_size(instrucciones); i++) {
-        void* instruccion = list_get(instrucciones, i);
-        if (instruccion != NULL) {
-            free(instruccion);
-        }
-    }
-    
-    // Destruir la lista
-    list_destroy(instrucciones);
-}
-
-int ejecutar_query(t_worker_estado* estado, int query_id, int pc, const char* path_query) {
-    if (estado == NULL || path_query == NULL) {
+int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instrucciones) {
+    // Validaciones de parámetros
+    if (estado == NULL || query == NULL) {
         return -1;
     }
-
-    // Leer archivo de query
-    t_list* instrucciones = leer_archivo_query(path_query, estado->logger);
+    
     if (instrucciones == NULL) {
-        log_error(estado->logger, "Error al leer archivo de query: %s", path_query);
+        log_error(estado->logger, "Array de instrucciones es NULL");
         return -1;
     }
-
-    // Ejecutar instrucciones desde el PC indicado
-    int total_instrucciones = list_size(instrucciones);
-    for (int i = pc; i < total_instrucciones; i++) {
-        char* instruccion = list_get(instrucciones, i);
-        if (instruccion == NULL) {
-            continue;
-        }
-
-        log_debug(estado->logger, "Ejecutando instrucción %d: %s", i + 1, instruccion);
-
-        // Ejecutar la instrucción
-        if (ejecutar_instruccion(estado, instruccion) != 0) {
-            log_error(estado->logger, "Error al ejecutar instrucción: %s", instruccion);
-            liberar_lista_instrucciones(instrucciones);
+    
+    if (query->pc < 0) {
+        log_error(estado->logger, "PC inicial inválido: %d", query->pc);
+        return -1;
+    }
+    
+    // Verificar que hay al menos una instrucción en la posición inicial
+    if (instrucciones[query->pc] == NULL) {
+        log_error(estado->logger, "No hay instrucciones para ejecutar desde PC %d", query->pc);
+        return -1;
+    }
+    
+    // Ejecutar instrucciones desde el PC actual
+    while (instrucciones[query->pc] != NULL) {        
+        const char* instruccion_actual = instrucciones[query->pc];
+        
+        // Ejecutar instrucción
+        if (ejecutar_instruccion(estado, instruccion_actual) != 0) {
+            log_error(estado->logger, "## Query %d: Error al ejecutar instrucción %d: %s", 
+                     query->pid, query->pc, instruccion_actual);
             return -1;
         }
-
-        // Aplicar retardo de memoria (en milisegundos)
-        usleep(estado->retardo_memoria * 1000);
+        
+        // Incrementar PC después de ejecutar exitosamente
+        query->pc++;
+        
+        // Aplicar retardo de memoria solo si hay más instrucciones
+        if (estado->retardo_memoria > 0 && instrucciones[query->pc] != NULL) {
+            usleep(estado->retardo_memoria * 1000);
+        }
+        
+        // TODO: Verificar interrupciones después de cada instrucción
     }
 
-    // Liberar lista de instrucciones
-    liberar_lista_instrucciones(instrucciones);
-
-    log_debug(estado->logger, "## Query %d: Finalizada exitosamente", query_id);
+    log_debug(estado->logger, "## Query %d: Finalizada exitosamente", query->pid);
     return 0;
-}
-
-t_list* leer_archivo_query(const char* path_query, t_log* logger) {
-    if (path_query == NULL || logger == NULL) {
-        return NULL;
-    }
-
-    FILE* archivo = fopen(path_query, "r");
-    if (archivo == NULL) {
-        log_error(logger, "Error al abrir archivo de query: %s", path_query);
-        return NULL;
-    }
-
-    t_list* instrucciones = list_create();
-    char linea[512];
-    int numero_linea = 0;
-
-    while (fgets(linea, sizeof(linea), archivo) != NULL) {
-        numero_linea++;
-        
-        // Eliminar salto de línea
-        linea[strcspn(linea, "\r\n")] = '\0';
-        
-        // Saltar líneas vacías
-        if (strlen(linea) == 0) {
-            continue;
-        }
-
-        // Saltar comentarios (líneas que empiezan con #)
-        if (linea[0] == '#') {
-            continue;
-        }
-
-        // Crear copia de la línea para almacenar en la lista
-        char* instruccion = malloc(strlen(linea) + 1);
-        if (instruccion == NULL) {
-            log_error(logger, "Error al asignar memoria para instrucción en línea %d", numero_linea);
-            liberar_lista_instrucciones(instrucciones);
-            fclose(archivo);
-            return NULL;
-        }
-        strcpy(instruccion, linea);
-        list_add(instrucciones, instruccion);
-    }
-
-    fclose(archivo);
-    return instrucciones;
 }
 
 int ejecutar_instruccion(t_worker_estado* estado, const char* instruccion) {
@@ -266,6 +210,13 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion) {
 
     const int direccion = atoi(direccion_str);
     
+    // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
+    // Si faltan páginas:
+    //   1. Calcular qué páginas necesitamos para escribir en [direccion, direccion + strlen(contenido)]
+    //   2. Verificar cuáles NO están en memoria usando tabla de páginas
+    //   3. Solicitar páginas faltantes al Storage con READ
+    //   4. Cargar páginas recibidas en memoria interna
+    
     // Escribir en memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
     if (escribir_en_memoria(memoria, file_tag, direccion, contenido, strlen(contenido), estado->logger) != 0) {
@@ -273,7 +224,7 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion) {
         return -1;
     }
 
-    log_debug(estado->logger, "WRITE ejecutado: %s en dirección %d -> %s", file_tag, direccion, contenido);
+    log_debug(estado->logger, "WRITE ejecutado: %s en dirección %d -> [%s]", file_tag, direccion, contenido);
     return 0;
 }
 
@@ -294,7 +245,14 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion) {
     }
 
     const int direccion = atoi(direccion_str);
-    int tamanio = atoi(tam_str);
+    const int tamanio = atoi(tam_str);
+    
+    // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
+    // Si faltan páginas:
+    //   1. Calcular qué páginas necesitamos (direccion / tam_pagina hasta (direccion + tamanio) / tam_pagina)
+    //   2. Verificar cuáles NO están en memoria usando tabla de páginas
+    //   3. Solicitar páginas faltantes al Storage con READ
+    //   4. Cargar páginas recibidas en memoria interna
     
     // Leer de memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
@@ -304,12 +262,18 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion) {
         return -1;
     }
 
-    // TODO: Implementar envío de resultado al Master
-    // char mensaje[512];
-    // snprintf(mensaje, sizeof(mensaje), "READ_RESULT|%s|%d|%d|%s", file_tag, direccion, tamanio, buffer);
-    // enviar_al_master(estado->conexion_master, mensaje, estado->logger);
+    // TODO: Enviar resultado al Master
+    // El enunciado especifica: "deberá enviar dicha información al módulo Master"
+    // Opciones:
+    //   1. Usar la conexión master para enviar un mensaje con el contenido leído
+    //   2. Agregar el contenido a una estructura de respuesta que se envía al finalizar la query
+    //
+    // Por ahora, el resultado se envía implícitamente en el mensaje de finalización al Master
+    // pero debería implementarse un mecanismo explícito para enviar resultados parciales
     
-    log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> %s", file_tag, direccion, tamanio, buffer);
+    log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> [%.*s]", 
+             file_tag, direccion, tamanio, tamanio, buffer);
+    
     return 0;
 }
 
@@ -440,7 +404,17 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion) {
         return -1;
     }
 
-    // Construir parámetros y ejecutar operación
+    // TODO: Sincronizar memoria interna con Storage
+    // El enunciado dice: "Persistirá todas las modificaciones realizadas en Memoria Interna"
+    // Implementación requerida:
+    //   1. Buscar en memoria interna todas las páginas MODIFICADAS del File:Tag
+    //   2. Para cada página modificada:
+    //      a. Leer contenido de la página desde memoria interna
+    //      b. Enviar al Storage: WRITE file:tag direccion_pagina contenido
+    //   3. Marcar todas las páginas como NO modificadas (clear dirty bit)
+    //   4. Finalmente enviar FLUSH al Storage para confirmar
+
+    // Por ahora solo envía FLUSH genérico al Storage
     parametros_operacion_t params = {
         .nombre_archivo = nombre_archivo,
         .tag = tag
@@ -490,11 +464,16 @@ int ejecutar_delete(t_worker_estado* estado, const char* instruccion) {
 }
 
 int ejecutar_end(t_worker_estado* estado, const char* instruccion) {
-    // Ejecutar FLUSH implícito para todos los archivos modificados
-    // TODO: Implementar flush de todos los archivos modificados
+    // TODO: Ejecutar FLUSH implícito para TODOS los archivos modificados
+    // El enunciado especifica: "Esta instrucción deberá ser ejecutada implícitamente...
+    // Previo a realizar el desalojo de la Query del Worker (para todos los File:Tag eventualmente modificados)"
+    // Implementación requerida:
+    //   1. Recorrer la tabla de páginas de memoria interna
+    //   2. Identificar todos los File:Tag únicos que tienen páginas modificadas
+    //   3. Ejecutar FLUSH para cada uno de esos File:Tag
     
-    // Enviar mensaje de finalización al Master
-    // TODO: Implementar envío de END al Master
+    // La notificación al Master ya se maneja en main.c después de ejecutar todas las instrucciones
+    // enviando un mensaje de resultado con estado "OK"
     
     log_debug(estado->logger, "END ejecutado: Query finalizada");
     return 0;

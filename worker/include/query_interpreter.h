@@ -17,28 +17,17 @@ typedef enum {
 } comando_t;
 
 /**
- * @brief Libera la lista de instrucciones y toda la memoria asociada
- * @param instrucciones Lista de instrucciones a liberar
- */
- void liberar_lista_instrucciones(t_list* instrucciones);
-
-/**
- * @brief Ejecuta una query desde un archivo
+ * @brief Ejecuta las instrucciones de una query desde el PC actual
+ * 
+ * IMPORTANTE: Esta función NO libera el array de instrucciones.
+ * La responsabilidad de liberar la memoria es del caller.
+ * 
  * @param estado Estado del worker
- * @param query_id ID de la query
- * @param pc Contador de programa (línea inicial)
- * @param path_query Ruta al archivo de query
+ * @param query Estructura de la query a ejecutar (contiene ID, PC inicial)
+ * @param instrucciones Array de strings terminado en NULL (NO se libera aquí)
  * @return 0 si fue exitoso, -1 en caso de error
  */
-int ejecutar_query(t_worker_estado* estado, int query_id, int pc, const char* path_query);
-
-/**
- * @brief Lee y parsea un archivo de query
- * @param path_query Ruta al archivo de query
- * @param logger Logger para registrar información
- * @return Lista de instrucciones parseadas, o NULL en caso de error
- */
-t_list* leer_archivo_query(const char* path_query, t_log* logger);
+int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instrucciones);
 
 /**
  * @brief Ejecuta una instrucción individual

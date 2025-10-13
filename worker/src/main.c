@@ -8,6 +8,7 @@
 #include "../include/conexion_master.h"
 #include "../include/conexion_storage.h"
 #include "../include/query_interpreter.h"
+#include "../include/worker.h"
 
 int main(const int argc, char* argv[]) {
     if (argc < 3) {
@@ -80,7 +81,7 @@ int main(const int argc, char* argv[]) {
     // Bucle principal para recibir y ejecutar queries del Master
     while (estado->running) {
         // Recibir mensaje del Master con información de la query
-        t_mensaje_a_master mensaje_recibido;
+        t_mensaje_de_master mensaje_recibido;
         const int resultado = recibir_mensaje_de_master(estado->conexion_master->master_fd, &mensaje_recibido, logger);
         
         if (resultado == -2) {
@@ -92,35 +93,65 @@ int main(const int argc, char* argv[]) {
             break;
         }
 
-        // Parsear mensaje del Master (formato: "QUERY|ID|PC|PATH")
-        char* token = strtok(mensaje_recibido.worker_id, "|");
-        if (token == NULL || strcmp(token, "QUERY") != 0) {
-            log_error(logger, "Formato de mensaje inválido del Master");
+        t_query_worker* query = crear_query_worker(mensaje_recibido.query_id, mensaje_recibido.pc, mensaje_recibido.path_query);
+        if (query == NULL) {
+            log_error(logger, "Error al crear estructura de query");
+            // Terminar el programa
+            break;
+        }
+
+        char** instrucciones = obtener_instrucciones(logger, query, path_queries);
+        if (instrucciones == NULL) {
+            log_error(logger, "Error al obtener instrucciones de la query");
+            
+            // Enviar error al Master
+            t_mensaje_resultado_worker resultado_error = {
+                .query_id = mensaje_recibido.query_id,
+                .pc = query->pc
+            };
+            strncpy(resultado_error.estado, "ERROR", sizeof(resultado_error.estado) - 1);
+            // Limitar tamaño del path para evitar truncamiento (%.200s limita a 200 caracteres)
+            snprintf(resultado_error.resultado, sizeof(resultado_error.resultado), 
+                    "Error al obtener instrucciones: %.200s", mensaje_recibido.path_query);
+            enviar_resultado_a_master(estado->conexion_master, &resultado_error, logger);
+            
+            free(query->archivo_query);
+            free((void*)query);
             continue;
         }
 
-        token = strtok(NULL, "|");
-        const int query_id = atoi(token);
+        const int resultado_ejecucion = ejecutar_query(estado, query, instrucciones);
         
-        token = strtok(NULL, "|");
-        const int pc = atoi(token);
-        
-        token = strtok(NULL, "|");
-        char path_query[256];
-        snprintf(path_query, sizeof(path_query), "%s/%s", path_queries, token);
+        // Preparar mensaje de resultado para el Master
+        t_mensaje_resultado_worker msg_resultado = {
+            .query_id = mensaje_recibido.query_id,
+            .pc = query->pc
+        };
 
-        // Ejecutar la query
-        if (ejecutar_query(estado, query_id, pc, path_query) != 0) {
-            log_error(logger, "Error al ejecutar query %d", query_id);
+        if (resultado_ejecucion != 0) {
+            log_error(logger, "Error al ejecutar la query %d", mensaje_recibido.query_id);
+            strncpy(msg_resultado.estado, "ERROR", sizeof(msg_resultado.estado) - 1);
+            snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
+                    "Error en la ejecución de la query");
+        } else {
+            log_debug(logger, "## Query %d finalizada exitosamente", mensaje_recibido.query_id);
+            strncpy(msg_resultado.estado, "OK", sizeof(msg_resultado.estado) - 1);
+            snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
+                    "Query ejecutada correctamente");
         }
 
-        // Enviar confirmación de finalización al Master
-        t_mensaje_a_master mensaje_fin;
-        snprintf(mensaje_fin.worker_id, sizeof(mensaje_fin.worker_id), "END|%d", query_id);
-        
-        if (enviar_mensaje_a_master(estado->conexion_master->master_fd, &mensaje_fin, logger) != 0) {
-            log_error(logger, "Error al enviar confirmación de finalización al Master");
+        // Enviar resultado al Master
+        if (enviar_resultado_a_master(estado->conexion_master, &msg_resultado, logger) != 0) {
+            log_error(logger, "Error al enviar resultado de Query %d al Master", mensaje_recibido.query_id);
         }
+
+        // Liberar instrucciones
+        for (int i = 0; instrucciones[i] != NULL; i++) {
+            free(instrucciones[i]);
+        }
+        free(instrucciones);
+        free(query->archivo_query);
+        free((void*)query);
     }
 
     log_debug(logger, "## Worker %s finalizando...", worker_id);

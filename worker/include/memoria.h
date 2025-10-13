@@ -22,6 +22,16 @@
  */
 t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, t_log* logger);
 
+/*
+ * Obtiene una lista con todas las entradas de página (número de página y bloque)
+ * asociadas a un file_tag específico.
+ * 
+ * @param mem Memoria interna
+ * @param file_tag Identificador del archivo (formato "archivo:etiqueta")
+ * @return Lista de t_entrada_pagina*, o NULL si no existe la tabla
+ */
+t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag);
+
 /**
  * @brief Escribe datos en la memoria interna utilizando el sistema de paginación
  * 
