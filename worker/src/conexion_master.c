@@ -1,6 +1,8 @@
 #include "../include/conexion_master.h"
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
+#include <sys/time.h>
 #include "../../utils/include/conexiones.h"
 
 t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_master, const char* worker_id, t_log* logger) {

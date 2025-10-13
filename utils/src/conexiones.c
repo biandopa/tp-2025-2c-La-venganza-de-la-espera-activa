@@ -8,6 +8,7 @@
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 
 int crear_servidor(int puerto, int backlog, t_log* logger) {
     // Crear socket
@@ -116,6 +117,18 @@ int conectar_a_servidor(char* ip, char* puerto, t_log* logger) {
     }
 
     freeaddrinfo(server_info);
+    
+    // Configurar timeout por defecto de 3 minutos para todas las conexiones
+    struct timeval timeout;
+    timeout.tv_sec = 180;  // 3 minutos
+    timeout.tv_usec = 0;
+    
+    if (setsockopt(cliente_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+        log_warning(logger, "No se pudo configurar timeout por defecto para socket");
+    } else {
+        log_debug(logger, "Timeout configurado: 3 minutos");
+    }
+    
     log_debug(logger, "Conexión exitosa al servidor - IP: %s, Puerto: %s", ip, puerto);
     
     return cliente_fd;
@@ -141,14 +154,6 @@ int recibir_mensaje(const int socket_fd, void* buffer, size_t tamaño, t_log* lo
 {
     log_debug(logger, "Intentando recibir mensaje de %zd bytes en socket FD %d", tamaño, socket_fd);
     
-    // Configurar timeout para recv() para evitar bloqueos indefinidos
-    struct timeval timeout;
-    timeout.tv_sec = 10;  // 10 segundos de timeout
-    timeout.tv_usec = 0;
-    
-    if (setsockopt(socket_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
-        log_warning(logger, "No se pudo configurar timeout para recv() en FD %d", socket_fd);
-    }
     
     const ssize_t bytes_recibidos = recv(socket_fd, buffer, tamaño, 0);
 
