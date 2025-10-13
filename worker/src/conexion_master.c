@@ -41,7 +41,7 @@ t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_m
     strncpy(worker_id_msg.worker_id, worker_id, sizeof(worker_id_msg.worker_id) - 1);
     worker_id_msg.worker_id[sizeof(worker_id_msg.worker_id) - 1] = '\0';
 
-    if (enviar_mensaje_a_master(master_fd, &worker_id_msg, logger) == -1) {
+    if (enviar_mensaje_a_master(master_fd, &worker_id_msg, sizeof(worker_id_msg), logger) == -1) {
         log_error(logger, "Error al enviar ID del Worker al Master");
         cerrar_socket(master_fd, logger);
         free(conexion);
@@ -80,7 +80,7 @@ ssize_t enviar_mensaje_a_master(const int socket_fd, const void* mensaje, size_t
         return -1;
     }
 
-    return enviar_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
+    return enviar_mensaje(socket_fd, buffer, sizeof(buffer), logger);
 }
 
 int recibir_mensaje_de_master(const int socket_fd, t_mensaje_de_master* mensaje, t_log* logger) {
@@ -88,12 +88,42 @@ int recibir_mensaje_de_master(const int socket_fd, t_mensaje_de_master* mensaje,
         return -1;
     }
 
-    char buffer[sizeof(t_mensaje_worker_id)];
-    const int resultado = recibir_mensaje_mejorado(socket_fd, buffer, sizeof(buffer), logger);
+    char buffer[sizeof(t_mensaje_de_master)];
+    const int resultado = recibir_mensaje(socket_fd, buffer, sizeof(buffer), logger);
 
     if (resultado != 0) {
         return resultado; // Propagar error (-1 o -2)
     }
 
-    return deserializar_estructura(buffer, sizeof(buffer), mensaje, sizeof(t_mensaje_worker_id));
+    return deserializar_estructura(buffer, sizeof(buffer), mensaje, sizeof(t_mensaje_de_master));
+}
+
+int enviar_resultado_a_master(t_conexion_master* conexion, t_mensaje_resultado_worker* resultado, t_log* logger) {
+    if (conexion == NULL || resultado == NULL || logger == NULL) {
+        return -1;
+    }
+
+    if (!conexion->activa) {
+        log_error(logger, "Conexión con Master no está activa");
+        return -1;
+    }
+
+    // Serializar y enviar el mensaje de resultado
+    char buffer[sizeof(t_mensaje_resultado_worker)];
+    const ssize_t bytes_serializados = serializar_estructura(resultado, buffer, sizeof(t_mensaje_resultado_worker), sizeof(buffer));
+
+    if (bytes_serializados == -1) {
+        log_error(logger, "Error al serializar resultado para Master");
+        return -1;
+    }
+
+    const ssize_t bytes_enviados = enviar_mensaje(conexion->master_fd, buffer, sizeof(buffer), logger);
+    
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar resultado al Master");
+        return -1;
+    }
+
+    log_debug(logger, "Resultado de Query %d enviado al Master - Estado: %s", resultado->query_id, resultado->estado);
+    return 0;
 }

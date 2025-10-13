@@ -39,4 +39,13 @@ ssize_t enviar_mensaje_a_master(int socket_fd, const void* mensaje, size_t mensa
  */
 int recibir_mensaje_de_master(int socket_fd, t_mensaje_de_master* mensaje, t_log* logger);
 
+/**
+ * @brief Envía un mensaje de resultado al Master después de ejecutar una query
+ * @param conexion Conexión con el Master
+ * @param resultado Estructura con el resultado de la ejecución
+ * @param logger Logger para registrar información
+ * @return 0 si fue exitoso, -1 en caso de error
+ */
+int enviar_resultado_a_master(t_conexion_master* conexion, t_mensaje_resultado_worker* resultado, t_log* logger);
+
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_CONEXION_MASTER_H

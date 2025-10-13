@@ -122,6 +122,8 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
             break;
         }
 
+        // Asegurar null-terminator
+        buffer[bytes_recibidos] = '\0';
         log_debug(estado->logger, "Mensaje recibido de Worker %s: %s", conexion->worker_id, buffer);
 
         // Parsear la solicitud del worker
@@ -131,7 +133,7 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
                      conexion->worker_id, buffer);
             
             const char* respuesta_error = "Formato de solicitud inválido";
-            enviar_mensaje(conexion->cliente_fd, respuesta_error, estado->logger);
+            enviar_mensaje(conexion->cliente_fd, respuesta_error, strlen(respuesta_error), estado->logger);
             continue;
         }
 
@@ -144,7 +146,7 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
 
         // Probamos mandar el "END" para que finalice
         const char* mensaje_end = "END";
-        enviar_mensaje(conexion->cliente_fd, mensaje_end, estado->logger);
+        enviar_mensaje(conexion->cliente_fd, mensaje_end, strlen(mensaje_end), estado->logger);
         log_debug(estado->logger, "## Enviando al Query Control el mensaje de finalización: %s", mensaje_end);
 
 

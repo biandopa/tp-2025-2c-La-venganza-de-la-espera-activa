@@ -87,7 +87,7 @@ ssize_t enviar_mensaje_a_storage(const t_conexion_storage* conexion, const void*
         return -1;
     }
 
-    return enviar_mensaje_mejorado(conexion->storage_fd, buffer, sizeof(buffer), logger);
+    return enviar_mensaje(conexion->storage_fd, buffer, sizeof(buffer), logger);
 }
 
 ssize_t recibir_respuesta_de_storage(t_conexion_storage* conexion, char* buffer, size_t tam_buffer, t_log* logger) {
