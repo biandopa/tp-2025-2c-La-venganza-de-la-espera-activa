@@ -67,7 +67,7 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
     }
 
     // Enviar operación al Storage
-    if (enviar_mensaje_a_storage(conexion_storage, operacion, logger) != 0) {
+    if (enviar_mensaje_a_storage(conexion_storage, operacion, sizeof(operacion), logger) != 0) {
         log_error(logger, "Error al enviar operación %s al Storage", nombre_operacion);
         return -1;
     }

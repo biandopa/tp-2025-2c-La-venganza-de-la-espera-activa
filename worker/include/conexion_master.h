@@ -24,10 +24,11 @@ void cerrar_conexion_master(t_conexion_master* conexion, t_log* logger);
  * @brief Envía un mensaje a master (incluye serialización del mensaje)
  * @param socket_fd File descriptor del socket
  * @param mensaje Estructura a enviar
+ * @param mensaje_size Tamaño de la estructura a enviar
  * @param logger Logger para registrar información
  * @return Número de bytes enviados, o -1 en caso de error
  */
-ssize_t enviar_mensaje_a_master(int socket_fd, const t_mensaje_worker_id* mensaje, t_log* logger);
+ssize_t enviar_mensaje_a_master(int socket_fd, const void* mensaje, size_t mensaje_size, t_log* logger);
 
 /**
  * @brief Recibe un mensaje de master (incluye deserialización del mensaje)

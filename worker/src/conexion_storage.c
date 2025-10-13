@@ -48,7 +48,7 @@ t_conexion_storage* conectar_a_storage(char* ip_storage, char* puerto_storage, c
     strncpy(worker_id_msg.worker_id, worker_id, sizeof(worker_id_msg.worker_id) - 1);
     worker_id_msg.worker_id[sizeof(worker_id_msg.worker_id) - 1] = '\0';
 
-    if (enviar_mensaje_a_storage(conexion, &worker_id_msg, logger) == -1) {
+    if (enviar_mensaje_a_storage(conexion, &worker_id_msg, sizeof(worker_id_msg), logger) == -1) {
         log_error(logger, "Error al enviar ID del Worker al Storage");
         cerrar_socket(storage_fd, logger);
         free(conexion);
@@ -73,14 +73,14 @@ void cerrar_conexion_storage(t_conexion_storage* conexion, t_log* logger) {
     free(conexion);
 }
 
-ssize_t enviar_mensaje_a_storage(t_conexion_storage* conexion, const t_mensaje_worker_id* mensaje, t_log* logger) {
+ssize_t enviar_mensaje_a_storage(const t_conexion_storage* conexion, const void* mensaje, size_t mensaje_size, t_log* logger) {
     if (mensaje == NULL) {
         return -1;
     }
 
     char buffer[sizeof(t_mensaje_worker_id)] = {0};
 
-    const ssize_t bytes_serializados = serializar_estructura(mensaje, buffer, sizeof(t_mensaje_worker_id), sizeof(buffer));
+    const ssize_t bytes_serializados = serializar_estructura(mensaje, buffer, mensaje_size, sizeof(buffer));
 
     if (bytes_serializados == -1) {
         log_error(logger, "Error al serializar mensaje a storage");

@@ -24,10 +24,11 @@ void cerrar_conexion_storage(t_conexion_storage* conexion, t_log* logger);
  * @brief Envía una mensaje al Storage con su ID
  * @param conexion Puntero a la conexión con Storage
  * @param mensaje Operación a enviar (ej: "CREATE tabla:version")
+ * @param mensaje_size Tamaño del mensaje
  * @param logger Logger para registrar información
  * @return 0 si fue exitoso, -1 en caso de error
  */
-ssize_t enviar_mensaje_a_storage(t_conexion_storage* conexion, const t_mensaje_worker_id* mensaje, t_log* logger);
+ssize_t enviar_mensaje_a_storage(const t_conexion_storage* conexion, const void* mensaje, size_t mensaje_size, t_log* logger);
 
 /**
  * @brief Recibe una respuesta del Storage

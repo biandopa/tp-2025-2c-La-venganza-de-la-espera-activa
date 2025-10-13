@@ -66,14 +66,14 @@ void cerrar_conexion_master(t_conexion_master* conexion, t_log* logger) {
     free(conexion);
 }
 
-ssize_t enviar_mensaje_a_master(const int socket_fd, const t_mensaje_worker_id* mensaje, t_log* logger) {
+ssize_t enviar_mensaje_a_master(const int socket_fd, const void* mensaje, size_t mensaje_size, t_log* logger) {
     if (mensaje == NULL) {
         return -1;
     }
 
     char buffer[sizeof(t_mensaje_worker_id)] = {0};
 
-    const ssize_t bytes_serializados = serializar_estructura(mensaje, buffer, sizeof(t_mensaje_worker_id), sizeof(buffer));
+    const ssize_t bytes_serializados = serializar_estructura(mensaje, buffer, mensaje_size, sizeof(buffer));
 
     if (bytes_serializados == -1) {
         log_error(logger, "Error al serializar mensaje a master");
