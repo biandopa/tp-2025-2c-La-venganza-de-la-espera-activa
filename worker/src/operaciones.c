@@ -1,5 +1,6 @@
 #include "../include/operaciones.h"
 #include "../include/conexion_storage.h"
+#include "../../utils/include/conexiones.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -59,15 +60,26 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
         return -1;
     }
 
-    // Construir la operación
+    // Construir la operación como string
     char operacion[512];
     if (construir_operacion(tipo, params, operacion, sizeof(operacion)) != 0) {
         log_error(logger, "Error al construir operación %s", nombre_operacion);
         return -1;
     }
 
-    // Enviar operación al Storage
-    if (enviar_mensaje_a_storage(conexion_storage, operacion, sizeof(operacion), logger) != 0) {
+    log_debug(logger, "Enviando operación %s al Storage: %s", nombre_operacion, operacion);
+
+    // Serializar como string (longitud + datos) y enviar al Storage
+    char buffer[1024];
+    const ssize_t bytes_serializados = serializar_string(operacion, buffer, sizeof(buffer));
+    
+    if (bytes_serializados == -1) {
+        log_error(logger, "Error al serializar operación %s", nombre_operacion);
+        return -1;
+    }
+
+    const ssize_t bytes_enviados = enviar_mensaje(conexion_storage->storage_fd, buffer, bytes_serializados, logger);
+    if (bytes_enviados == -1) {
         log_error(logger, "Error al enviar operación %s al Storage", nombre_operacion);
         return -1;
     }
