@@ -81,22 +81,6 @@ void cerrar_conexion_storage(t_conexion_storage* conexion, t_log* logger) {
     free(conexion);
 }
 
-ssize_t enviar_mensaje_a_storage(const t_conexion_storage* conexion, const void* mensaje, size_t mensaje_size, t_log* logger) {
-    if (mensaje == NULL) {
-        return -1;
-    }
-
-    char buffer[sizeof(t_mensaje_worker_id)] = {0};
-
-    const ssize_t bytes_serializados = serializar_estructura(mensaje, buffer, mensaje_size, sizeof(buffer));
-
-    if (bytes_serializados == -1) {
-        log_error(logger, "Error al serializar mensaje a storage");
-        return -1;
-    }
-
-    return enviar_mensaje(conexion->storage_fd, buffer, sizeof(buffer), logger);
-}
 
 ssize_t recibir_respuesta_de_storage(t_conexion_storage* conexion, char* buffer, size_t tam_buffer, t_log* logger) {
     if (conexion == NULL || buffer == NULL || logger == NULL) {
@@ -108,39 +92,43 @@ ssize_t recibir_respuesta_de_storage(t_conexion_storage* conexion, char* buffer,
         return -1;
     }
 
-    // Usar el protocolo de deserialización para recibir la respuesta
-    char buffer_temp[512];
+    // Primero, leer los 4 bytes de longitud
+    uint32_t longitud_red;
+    log_debug(logger, "Worker: Antes de recv() para longitud");
+    ssize_t bytes_leidos = recv(conexion->storage_fd, &longitud_red, sizeof(uint32_t), MSG_WAITALL);
+    log_debug(logger, "Worker: recv() longitud retornó %zd bytes", bytes_leidos);
+    log_debug(logger, "Worker: longitud_red (raw) = 0x%08X", longitud_red);
     
-    // Recibir longitud del mensaje (4 bytes)
-    ssize_t bytes_recibidos = recv(conexion->storage_fd, buffer_temp, sizeof(uint32_t), 0);
-    if (bytes_recibidos != sizeof(uint32_t)) {
-        if (bytes_recibidos == 0) {
+    if (bytes_leidos != sizeof(uint32_t)) {
+        if (bytes_leidos == 0) {
             log_debug(logger, "Storage cerró la conexión");
             conexion->activa = 0;
             return 0;
         }
+        log_error(logger, "Error al recibir longitud de respuesta del Storage (recibidos: %zd, esperados: %zu)", 
+                  bytes_leidos, sizeof(uint32_t));
+        return -1;
     }
-
-    // Mocks
-    // Deserializar la longitud
-    uint32_t longitud_red;
-    memcpy(&longitud_red, buffer_temp, sizeof(uint32_t));
-    const uint32_t longitud = ntohl(longitud_red);
     
-    // Verificar que el buffer de destino sea suficientemente grande
+    // Convertir la longitud de network byte order
+    uint32_t longitud = ntohl(longitud_red);
+    log_debug(logger, "Worker: longitud deserializada = %u", longitud);
+    
+    // Verificar que el buffer sea suficiente
     if (longitud >= tam_buffer) {
         log_error(logger, "Respuesta del Storage demasiado grande (%u bytes, buffer: %zu bytes)", longitud, tam_buffer);
         return -1;
     }
     
-    // Recibir el mensaje
-    bytes_recibidos = recv(conexion->storage_fd, buffer, longitud, 0);
-    if (bytes_recibidos != (ssize_t)longitud) {
-        log_error(logger, "Error al recibir respuesta del Storage");
+    // Leer exactamente 'longitud' bytes del contenido
+    bytes_leidos = recv(conexion->storage_fd, buffer, longitud, MSG_WAITALL);
+    if (bytes_leidos != (ssize_t)longitud) {
+        log_error(logger, "Error al recibir contenido de respuesta del Storage (esperados: %u, recibidos: %zd)", 
+                  longitud, bytes_leidos);
         return -1;
     }
     
-    // Null-terminate el mensaje
+    // Null-terminate
     buffer[longitud] = '\0';
     
     log_debug(logger, "Respuesta recibida del Storage: %s", buffer);

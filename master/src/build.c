@@ -163,20 +163,10 @@ void* manejar_conexion_cliente(void* arg) {
 
             // Recibir el worker_id del worker
             t_mensaje_worker_id worker_id_msg;
-            char buffer[sizeof(t_mensaje_worker_id)];
-            const int resultado = recibir_mensaje(cliente_fd, buffer, sizeof(buffer), estado->logger);
+            const int resultado = recibir_worker_id(cliente_fd, &worker_id_msg, estado->logger);
             
             if (resultado != 0) {
                 log_error(estado->logger, "Error al recibir worker_id del Worker (FD: %d)", cliente_fd);
-                cerrar_socket(cliente_fd, estado->logger);
-                free(nueva_conexion);
-                err = -1;
-                break;
-            }
-
-            // Deserializar el worker_id
-            if (deserializar_estructura(buffer, sizeof(buffer), &worker_id_msg, sizeof(t_mensaje_worker_id)) != 0) {
-                log_error(estado->logger, "Error al deserializar worker_id del Worker (FD: %d)", cliente_fd);
                 cerrar_socket(cliente_fd, estado->logger);
                 free(nueva_conexion);
                 err = -1;
@@ -271,23 +261,17 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
         log_debug(estado->logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d",
                   nueva_query->id, worker_seleccionado);
 
-        // TODO: Eliminar esto, solo es un ejemplo de cómo enviar la query al worker
+        // TODO: Eliminar esto, solo es un ejemplo de cómo enviar resultado al Query Control
         const char* contenido_query = "SELECT * FROM tabla WHERE campo = 'valor';";
-        enviar_mensaje_a_worker(0, estado->logger, contenido_query, mensaje->archivo_query);
+        enviar_resultado_a_query_control(conexion->cliente_fd, estado->logger, contenido_query, mensaje->archivo_query);
 
         sleep(5); // Simular tiempo de ejecución
-        // Enviar respuesta inmediata de finalización
-        // TODO: eliminar
-        const char* mensaje_end = "END";
-        ssize_t bytes_enviados = enviar_mensaje(conexion->cliente_fd, mensaje_end, estado->logger);
-        
-        if (bytes_enviados > 0) {
-            log_debug(estado->logger, "## Mensaje de finalización enviado exitosamente al Query Control: %s", mensaje_end);
+        // Enviar respuesta inmediata de finalización usando el sistema de buffers
+        if (enviar_mensaje_a_query_control(estado, nueva_query, "END", "", "") == 0) {
+            log_debug(estado->logger, "## Mensaje de finalización enviado exitosamente al Query Control");
         } else {
             log_error(estado->logger, "## Error al enviar mensaje de finalización al Query Control");
         }
-
-        log_debug(estado->logger, "## Enviando al Query Control el mensaje de finalización: %s", mensaje_end);
 
         // Cambiar estado a EXIT
         cambiar_estado_query(nueva_query, ESTADO_EXIT, estado->logger);

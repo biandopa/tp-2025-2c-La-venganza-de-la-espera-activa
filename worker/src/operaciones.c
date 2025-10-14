@@ -57,6 +57,7 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
                                   const parametros_operacion_t* params, t_log* logger,
                                   const char* nombre_operacion) {
     if (conexion_storage == NULL || params == NULL || logger == NULL || nombre_operacion == NULL) {
+        log_error(logger, "ejecutar_operacion_en_storage: Parámetros NULL");
         return -1;
     }
 

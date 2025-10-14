@@ -190,28 +190,45 @@ char* obtener_estado_query(const t_query* query) {
     return NULL;
 }*/
 
-int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* mensaje) {
-    if (estado == NULL || mensaje == NULL || query == NULL) {
+int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* tipo, const char* archivo, const char* contenido) {
+    if (estado == NULL || tipo == NULL || query == NULL) {
         return -1;
     }
 
-    const ssize_t bytes_enviados = enviar_mensaje(query->cliente_fd, mensaje, strlen(mensaje) + 1, estado->logger);
-    if (bytes_enviados == -1) {
-        log_error(estado->logger, "Error al enviar mensaje al Query Control (Query ID: %d)", query->id);
+    // Crear estructura de respuesta usando el sistema de buffers
+    t_respuesta_master respuesta;
+    strncpy(respuesta.tipo, tipo, sizeof(respuesta.tipo) - 1);
+    respuesta.tipo[sizeof(respuesta.tipo) - 1] = '\0';
+    
+    strncpy(respuesta.archivo, archivo ? archivo : "", sizeof(respuesta.archivo) - 1);
+    respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+    
+    strncpy(respuesta.contenido, contenido ? contenido : "", sizeof(respuesta.contenido) - 1);
+    respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
+
+    // Enviar respuesta serializada
+    if (enviar_respuesta_a_query_control(query->cliente_fd, &respuesta, estado->logger) != 0) {
+        log_error(estado->logger, "Error al enviar respuesta al Query Control (Query ID: %d)", query->id);
         return -1;
     }
     
-    log_debug(estado->logger, "Mensaje enviado al Query Control (Query ID: %d): %s", query->id, mensaje);
+    log_debug(estado->logger, "Respuesta enviada al Query Control (Query ID: %d, tipo: %s)", query->id, tipo);
     return 0;
 }
 
-void enviar_mensaje_a_worker(const int cliente_fd, t_log* logger, const char* contenido_query, const char* archivo_query) {
-    char mensaje_envio[512];
-    snprintf(mensaje_envio, sizeof(mensaje_envio), "{\"archivo\":\"%s\", \"contenido\":\"%s\"}",
-             archivo_query, contenido_query);
-    enviar_mensaje(cliente_fd, mensaje_envio, strlen(mensaje_envio) + 1, logger);
+void enviar_resultado_a_query_control(int cliente_fd, t_log* logger, const char* contenido_query, const char* archivo_query) {
+    // Crear estructura de respuesta usando el sistema de buffers
+    t_respuesta_master respuesta;
+    strcpy(respuesta.tipo, "RESULTADO");
+    strncpy(respuesta.archivo, archivo_query, sizeof(respuesta.archivo) - 1);
+    respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+    strncpy(respuesta.contenido, contenido_query, sizeof(respuesta.contenido) - 1);
+    respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
 
-    log_debug(logger, "## Enviando al Query Control el archivo %s con contenido: %s",
+    // Enviar respuesta serializada
+    enviar_respuesta_a_query_control(cliente_fd, &respuesta, logger);
+
+    log_debug(logger, "## Resultado enviado al Query Control - archivo: %s, contenido: %s",
              archivo_query, contenido_query);
 }
 

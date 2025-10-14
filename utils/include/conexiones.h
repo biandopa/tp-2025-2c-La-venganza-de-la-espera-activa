@@ -1,6 +1,7 @@
 #ifndef CONEXIONES_H_
 #define CONEXIONES_H_
 
+#include <stdint.h>
 #include <commons/log.h>
 
 typedef enum
@@ -91,26 +92,6 @@ t_tipo_cliente identificar_cliente(int socket_fd, t_log* logger);
 void cerrar_socket(int socket_fd, t_log* logger);
 
 /**
- * @brief Serializa una estructura genérica a bytes
- * @param estructura Puntero a la estructura a serializar
- * @param buffer Buffer donde se almacenarán los bytes serializados
- * @param tam_estructura Tamaño de la estructura a serializar
- * @param tam_buffer Tamaño del buffer de destino
- * @return Número de bytes serializados, o -1 en caso de error
- */
-ssize_t serializar_estructura(const void* estructura, char* buffer, size_t tam_estructura, size_t tam_buffer);
-
-/**
- * @brief Deserializa bytes a una estructura genérica
- * @param buffer Buffer con los bytes a deserializar
- * @param tam_datos Tamaño de los datos a deserializar
- * @param estructura Puntero donde se almacenará la estructura deserializada
- * @param tam_estructura Tamaño esperado de la estructura
- * @return 0 si fue exitoso, -1 en caso de error
- */
-int deserializar_estructura(const char* buffer, size_t tam_datos, void* estructura, size_t tam_estructura);
-
-/**
  * @brief Serializa un string para envío por red (incluye longitud)
  * @param cadena String a serializar
  * @param buffer Buffer donde se almacenarán los bytes serializados
@@ -128,5 +109,118 @@ ssize_t serializar_string(const char* cadena, char* buffer, size_t tam_buffer);
  * @return Número de bytes leídos, o -1 en caso de error
  */
 ssize_t deserializar_string(const char* buffer, size_t tamaño, char* cadena, size_t tam_cadena);
+
+/* ----------------------- Sistema de Buffers ---------------------------------- */
+
+/**
+ * @brief Estructura de buffer dinámica para serialización
+ * Permite serializar datos de forma ordenada evitando problemas de padding
+ */
+typedef struct {
+    void* stream;      // Puntero al stream de datos
+    uint32_t size;     // Tamaño total del buffer
+    uint32_t offset;   // Offset actual para lectura/escritura
+} t_buffer;
+
+/**
+ * @brief Crea un buffer vacío de tamaño especificado
+ * @param size Tamaño del buffer a crear
+ * @return Puntero al buffer creado, o NULL en caso de error
+ */
+t_buffer* buffer_create(uint32_t size);
+
+/**
+ * @brief Libera la memoria asociada al buffer
+ * @param buffer Buffer a liberar
+ */
+void buffer_destroy(t_buffer* buffer);
+
+/**
+ * @brief Agrega datos al buffer en la posición actual y avanza el offset
+ * @param buffer Buffer donde agregar los datos
+ * @param data Puntero a los datos a agregar
+ * @param size Tamaño de los datos
+ * @return 0 si es exitoso, -1 en caso de error
+ */
+int buffer_add(t_buffer* buffer, const void* data, uint32_t size);
+
+/**
+ * @brief Lee datos del buffer y avanza el offset
+ * @param buffer Buffer de donde leer
+ * @param data Puntero donde almacenar los datos leídos
+ * @param size Tamaño de los datos a leer
+ * @return 0 si es exitoso, -1 en caso de error
+ */
+int buffer_read(t_buffer* buffer, void* data, uint32_t size);
+
+/**
+ * @brief Reinicia el offset del buffer a 0
+ * @param buffer Buffer a reiniciar
+ */
+void buffer_reset(t_buffer* buffer);
+
+/* ----------------------- Funciones helper para tipos específicos ---------------------------------- */
+
+/**
+ * @brief Agrega un uint32_t al buffer
+ * @param buffer Buffer donde agregar el dato
+ * @param data Dato a agregar
+ * @return 0 si es exitoso, -1 en caso de error
+ */
+int buffer_add_uint32(t_buffer* buffer, uint32_t data);
+
+/**
+ * @brief Lee un uint32_t del buffer
+ * @param buffer Buffer de donde leer
+ * @return Valor leído (0 en caso de error)
+ */
+uint32_t buffer_read_uint32(t_buffer* buffer);
+
+/**
+ * @brief Agrega un uint8_t al buffer
+ * @param buffer Buffer donde agregar el dato
+ * @param data Dato a agregar
+ * @return 0 si es exitoso, -1 en caso de error
+ */
+int buffer_add_uint8(t_buffer* buffer, uint8_t data);
+
+/**
+ * @brief Lee un uint8_t del buffer
+ * @param buffer Buffer de donde leer
+ * @return Valor leído (0 en caso de error)
+ */
+uint8_t buffer_read_uint8(t_buffer* buffer);
+
+/**
+ * @brief Agrega un string al buffer con su longitud (uint32_t + datos)
+ * @param buffer Buffer donde agregar el string
+ * @param string String a agregar (null-terminated)
+ * @return 0 si es exitoso, -1 en caso de error
+ */
+int buffer_add_string(t_buffer* buffer, const char* string);
+
+/**
+ * @brief Lee un string del buffer (longitud + datos)
+ * @param buffer Buffer de donde leer
+ * @return String leído (debe ser liberado con free), o NULL en caso de error
+ */
+char* buffer_read_string(t_buffer* buffer);
+
+/**
+ * @brief Envía un buffer completo por un socket (incluyendo tamaño)
+ * @param socket_fd File descriptor del socket
+ * @param buffer Buffer a enviar
+ * @param logger Logger para registrar información
+ * @return 0 si es exitoso, -1 en caso de error
+ */
+int enviar_buffer(int socket_fd, t_buffer* buffer, t_log* logger);
+
+/**
+ * @brief Recibe un buffer completo desde un socket
+ * @param socket_fd File descriptor del socket
+ * @param logger Logger para registrar información
+ * @return Buffer recibido (debe ser liberado con buffer_destroy), o NULL en caso de error
+ */
+t_buffer* recibir_buffer(int socket_fd, t_log* logger);
 
 #endif /* CONEXIONES_H_ */

@@ -82,25 +82,40 @@ void* manejar_conexion_worker(void* arg) {
     log_info(estado->logger, "##Se conecta el Worker %s - Cantidad de Workers: %d",
              worker_id, estado->worker_count);
 
-    // Nota: No llamar a recibir_mensaje_worker() aquí
-    // El Worker NO envía mensajes proactivamente al Storage
-    // El Worker enviará solicitudes (CREATE, READ, WRITE, etc.) cuando ejecute instrucciones
-    // El Storage procesará esas solicitudes bajo demanda usando el FD de la conexión
-    
-    // El thread termina aquí - la conexión permanece en la lista
-    // y será usada cuando el Worker envíe operaciones
-    
     log_debug(estado->logger, "## Worker %s registrado exitosamente (FD: %d)", worker_id, cliente_fd);
+    
+    // Iniciar el bucle de recepción de mensajes del Worker
+    recibir_mensaje_worker(nueva_conexion, estado);
+    
+    // Cuando termina el bucle, marcar conexión como inactiva y limpiar
+    nueva_conexion->activa = 0;
+    cerrar_socket(nueva_conexion->cliente_fd, estado->logger);
+    
+    // Remover conexión de la lista
+    pthread_mutex_lock(&estado->mutex_conexiones_worker);
+    for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
+        if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
+            list_remove(estado->conexiones_activas_worker, i);
+            break;
+        }
+    }
+    estado->worker_count--;
+    pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+    
+    free(nueva_conexion);
     return NULL;
 }
 
 void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* estado) {
-    char buffer[1024];
-    
     // Bucle para manejar mensajes del worker mientras esté activo
     while (conexion->activa && estado->running) {
-        const ssize_t bytes_recibidos = recibir_mensaje(conexion->cliente_fd, buffer, sizeof(buffer), estado->logger);
-        if (bytes_recibidos <= 0) {
+        log_debug(estado->logger, "Esperando mensaje del Worker %s (FD: %d)", conexion->worker_id, conexion->cliente_fd);
+        
+        // Recibir primero la longitud del mensaje (4 bytes)
+        uint32_t longitud_red;
+        ssize_t bytes_recibidos = recv(conexion->cliente_fd, &longitud_red, sizeof(uint32_t), MSG_WAITALL);
+        
+        if (bytes_recibidos != sizeof(uint32_t)) {
             if (bytes_recibidos == 0) {
                 log_debug(estado->logger, "## Worker %s cerró la conexión (FD: %d)", 
                          conexion->worker_id, conexion->cliente_fd);
@@ -112,42 +127,74 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
                 log_info(estado->logger, "##Se desconecta el Worker %s - Cantidad de Workers: %d", 
                          conexion->worker_id, cantidad_workers);
             } else {
-                log_error(estado->logger, "Error al recibir mensaje de Worker %s (FD: %d)", 
+                log_error(estado->logger, "Error al recibir longitud del mensaje de Worker %s (FD: %d)", 
                          conexion->worker_id, conexion->cliente_fd);
             }
             break;
         }
-
-        // Asegurar null-terminator
-        buffer[bytes_recibidos] = '\0';
-        log_debug(estado->logger, "Mensaje recibido de Worker %s: %s", conexion->worker_id, buffer);
+        
+        // Deserializar la longitud
+        uint32_t longitud = ntohl(longitud_red);
+        log_debug(estado->logger, "Storage: Longitud del mensaje a recibir: %u bytes", longitud);
+        
+        // Verificar tamaño razonable
+        if (longitud == 0 || longitud > 10240) { // Máximo 10KB para mensajes
+            log_error(estado->logger, "Tamaño de mensaje inválido del Worker %s: %u bytes", 
+                     conexion->worker_id, longitud);
+            break;
+        }
+        
+        // Reservar memoria para el mensaje
+        char* mensaje_deserializado = malloc(longitud + 1);
+        if (mensaje_deserializado == NULL) {
+            log_error(estado->logger, "Error al asignar memoria para mensaje de Worker %s", conexion->worker_id);
+            break;
+        }
+        
+        // Recibir el contenido del mensaje
+        bytes_recibidos = recv(conexion->cliente_fd, mensaje_deserializado, longitud, MSG_WAITALL);
+        
+        if (bytes_recibidos != (ssize_t)longitud) {
+            log_error(estado->logger, "Error al recibir contenido del mensaje de Worker %s (esperados: %u, recibidos: %zd)", 
+                     conexion->worker_id, longitud, bytes_recibidos);
+            free(mensaje_deserializado);
+            break;
+        }
+        
+        // Null-terminate el mensaje
+        mensaje_deserializado[longitud] = '\0';
+        
+        log_debug(estado->logger, "Mensaje recibido de Worker %s: %s", conexion->worker_id, mensaje_deserializado);
 
         // Parsear la solicitud del worker
         t_solicitud_storage solicitud;
-        if (parsear_solicitud_worker(buffer, &solicitud) != 0) {
+        if (parsear_solicitud_worker(mensaje_deserializado, &solicitud) != 0) {
             log_error(estado->logger, "Error al parsear solicitud de Worker %s: %s", 
-                     conexion->worker_id, buffer);
+                     conexion->worker_id, mensaje_deserializado);
             
-            const char* respuesta_error = "Formato de solicitud inválido";
-            enviar_mensaje(conexion->cliente_fd, respuesta_error, strlen(respuesta_error), estado->logger);
+            // Enviar respuesta de error serializada
+            char buffer_error[256];
+            const char* error_msg = "ERROR: Formato de solicitud inválido";
+            ssize_t bytes_serializados = serializar_string(error_msg, buffer_error, sizeof(buffer_error));
+            if (bytes_serializados > 0) {
+                enviar_mensaje(conexion->cliente_fd, buffer_error, bytes_serializados, estado->logger);
+            }
+            
+            free(mensaje_deserializado);
             continue;
         }
 
-        // Procesar la operación solicitada
-        if (procesar_operacion_storage(&solicitud, conexion, estado) == 0) {
+        // Procesar la operación solicitada (esta función ya envía la respuesta)
+        int resultado_procesamiento = procesar_operacion_storage(&solicitud, conexion, estado);
+        
+        if (resultado_procesamiento == 0) {
             log_debug(estado->logger, "Operación procesada exitosamente para Worker %s", conexion->worker_id);
         } else {
             log_error(estado->logger, "Error al procesar operación para Worker %s", conexion->worker_id);
         }
-
-        // Probamos mandar el "END" para que finalice
-        const char* mensaje_end = "END";
-        enviar_mensaje(conexion->cliente_fd, mensaje_end, strlen(mensaje_end), estado->logger);
-        log_debug(estado->logger, "## Enviando al Query Control el mensaje de finalización: %s", mensaje_end);
-
-
-        // Cerrar
-        //atender_worker_mock(cliente_fd, logger);
+        
+        // Liberar memoria del mensaje
+        free(mensaje_deserializado);
     }
 
     return NULL;

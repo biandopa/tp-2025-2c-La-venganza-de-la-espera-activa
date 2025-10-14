@@ -40,7 +40,7 @@ char** obtener_instrucciones(t_log* logger, const t_query_worker* query_worker, 
     if (!archivo) {
         log_error(logger, "Error abriendo el archivo de query: %s", path_completo);
         free(path_completo);
-        exit(EXIT_FAILURE);
+        return NULL;
     }
 
     char** instrucciones = NULL;
@@ -61,6 +61,17 @@ char** obtener_instrucciones(t_log* logger, const t_query_worker* query_worker, 
         instrucciones[cantidad] = strdup(linea);
         cantidad++;
     }
+
+    // Agregar NULL al final del array para marcar el fin
+    instrucciones = realloc(instrucciones, (cantidad + 1) * sizeof(char*));
+    if (!instrucciones) {
+        perror("realloc fallo");
+        free(linea);
+        fclose(archivo);
+        free(path_completo);
+        exit(EXIT_FAILURE);
+    }
+    instrucciones[cantidad] = NULL;
 
     free(linea);
     fclose(archivo);

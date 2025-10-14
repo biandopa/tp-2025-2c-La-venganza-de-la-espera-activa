@@ -6,114 +6,459 @@
 
 /* ========================== SERIALIZACIÓN QUERY_CONTROL ========================== */
 
-ssize_t serializar_mensaje(const t_mensaje_a_master* mensaje, char* buffer, size_t tam_buffer) {
-    if (mensaje == NULL || buffer == NULL) {
-        return -1;
+t_buffer* serializar_mensaje_a_master(const t_mensaje_a_master* mensaje) {
+    if (mensaje == NULL) {
+        return NULL;
     }
 
-    // Usar la función genérica de utils/conexiones
-    return serializar_estructura(mensaje, buffer, sizeof(t_mensaje_a_master), tam_buffer);
+    // Calcular tamaño: string (4 bytes + longitud) + int (4 bytes)
+    uint32_t archivo_len = strlen(mensaje->archivo_query);
+    uint32_t buffer_size = sizeof(uint32_t) + archivo_len + sizeof(uint32_t);
+
+    // Crear buffer
+    t_buffer* buffer = buffer_create(buffer_size);
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    // Serializar campo por campo
+    if (buffer_add_string(buffer, mensaje->archivo_query) != 0 ||
+        buffer_add_uint32(buffer, (uint32_t)mensaje->prioridad) != 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+
+    return buffer;
 }
 
-int deserializar_mensaje(const char* buffer, size_t tamaño, t_mensaje_a_master* mensaje) {
-    if (buffer == NULL || mensaje == NULL) {
-        return -1;
+t_mensaje_a_master* deserializar_mensaje_a_master(t_buffer* buffer) {
+    if (buffer == NULL) {
+        return NULL;
     }
 
-    // Usar la función genérica de utils/conexiones
-    return deserializar_estructura(buffer, tamaño, mensaje, sizeof(t_mensaje_a_master));
+    buffer_reset(buffer);
+
+    t_mensaje_a_master* mensaje = malloc(sizeof(t_mensaje_a_master));
+    if (mensaje == NULL) {
+        return NULL;
+    }
+
+    // Deserializar archivo_query
+    char* archivo_query = buffer_read_string(buffer);
+    if (archivo_query == NULL) {
+        free(mensaje);
+        return NULL;
+    }
+    strncpy(mensaje->archivo_query, archivo_query, sizeof(mensaje->archivo_query) - 1);
+    mensaje->archivo_query[sizeof(mensaje->archivo_query) - 1] = '\0';
+    free(archivo_query);
+
+    // Deserializar prioridad
+    mensaje->prioridad = (int)buffer_read_uint32(buffer);
+
+    return mensaje;
 }
 
 int recibir_mensaje_de_query_control(int socket_fd, t_mensaje_a_master* mensaje, t_log* logger) {
-    if (mensaje == NULL) {
+    if (mensaje == NULL || logger == NULL) {
         return -1;
     }
 
-    char buffer[sizeof(t_mensaje_a_master)];
-    int resultado = recibir_mensaje(socket_fd, buffer, sizeof(buffer), logger);
-    
+    // Recibir buffer
+    t_buffer* buffer = recibir_buffer(socket_fd, logger);
+    if (buffer == NULL) {
+        return -1;
+    }
+
+    // Deserializar mensaje
+    t_mensaje_a_master* msg_temp = deserializar_mensaje_a_master(buffer);
+    buffer_destroy(buffer);
+
+    if (msg_temp == NULL) {
+        log_error(logger, "Error al deserializar mensaje de query control");
+        return -1;
+    }
+
+    // Copiar al mensaje destino
+    memcpy(mensaje, msg_temp, sizeof(t_mensaje_a_master));
+    free(msg_temp);
+
+    return 0;
+}
+
+/* ========================== SERIALIZACIÓN RESPUESTA A QUERY CONTROL ========================== */
+
+t_buffer* serializar_respuesta_master(const t_respuesta_master* respuesta) {
+    if (respuesta == NULL) {
+        return NULL;
+    }
+
+    // Calcular tamaño: string1 + string2 + string3
+    uint32_t tipo_len = strlen(respuesta->tipo);
+    uint32_t archivo_len = strlen(respuesta->archivo);
+    uint32_t contenido_len = strlen(respuesta->contenido);
+    uint32_t buffer_size = (sizeof(uint32_t) + tipo_len) +      // tipo
+                           (sizeof(uint32_t) + archivo_len) +    // archivo
+                           (sizeof(uint32_t) + contenido_len);   // contenido
+
+    // Crear buffer
+    t_buffer* buffer = buffer_create(buffer_size);
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    // Serializar campo por campo
+    if (buffer_add_string(buffer, respuesta->tipo) != 0 ||
+        buffer_add_string(buffer, respuesta->archivo) != 0 ||
+        buffer_add_string(buffer, respuesta->contenido) != 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+
+    return buffer;
+}
+
+t_respuesta_master* deserializar_respuesta_master(t_buffer* buffer) {
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    buffer_reset(buffer);
+
+    t_respuesta_master* respuesta = malloc(sizeof(t_respuesta_master));
+    if (respuesta == NULL) {
+        return NULL;
+    }
+
+    // Deserializar tipo
+    char* tipo = buffer_read_string(buffer);
+    if (tipo == NULL) {
+        free(respuesta);
+        return NULL;
+    }
+    strncpy(respuesta->tipo, tipo, sizeof(respuesta->tipo) - 1);
+    respuesta->tipo[sizeof(respuesta->tipo) - 1] = '\0';
+    free(tipo);
+
+    // Deserializar archivo
+    char* archivo = buffer_read_string(buffer);
+    if (archivo == NULL) {
+        free(respuesta);
+        return NULL;
+    }
+    strncpy(respuesta->archivo, archivo, sizeof(respuesta->archivo) - 1);
+    respuesta->archivo[sizeof(respuesta->archivo) - 1] = '\0';
+    free(archivo);
+
+    // Deserializar contenido
+    char* contenido = buffer_read_string(buffer);
+    if (contenido == NULL) {
+        free(respuesta);
+        return NULL;
+    }
+    strncpy(respuesta->contenido, contenido, sizeof(respuesta->contenido) - 1);
+    respuesta->contenido[sizeof(respuesta->contenido) - 1] = '\0';
+    free(contenido);
+
+    return respuesta;
+}
+
+int enviar_respuesta_a_query_control(int socket_fd, const t_respuesta_master* respuesta, t_log* logger) {
+    if (respuesta == NULL || logger == NULL) {
+        return -1;
+    }
+
+    // Serializar respuesta
+    t_buffer* buffer = serializar_respuesta_master(respuesta);
+    if (buffer == NULL) {
+        log_error(logger, "Error al serializar respuesta a query control");
+        return -1;
+    }
+
+    // Enviar buffer
+    int resultado = enviar_buffer(socket_fd, buffer, logger);
+    buffer_destroy(buffer);
+
     if (resultado != 0) {
-        return resultado; // Propagar error (-1 o -2)
-    }
-
-    return deserializar_mensaje(buffer, sizeof(buffer), mensaje);
-}
-
-/* ========================== SERIALIZACIÓN WORKER ========================== */
-
-ssize_t serializar_mensaje_worker(const t_mensaje_worker* mensaje, char* buffer, size_t tam_buffer) {
-    if (mensaje == NULL || buffer == NULL) {
+        log_error(logger, "Error al enviar respuesta al query control");
         return -1;
     }
 
-    // Usar la función genérica de utils/conexiones
-    return serializar_estructura(mensaje, buffer, sizeof(t_mensaje_worker), tam_buffer);
+    return 0;
 }
 
-int deserializar_mensaje_worker(const char* buffer, size_t tamaño, t_mensaje_worker* mensaje) {
-    if (buffer == NULL || mensaje == NULL) {
+/* ========================== SERIALIZACIÓN WORKER_ID ========================== */
+
+t_buffer* serializar_mensaje_worker_id(const t_mensaje_worker_id* mensaje) {
+    if (mensaje == NULL) {
+        return NULL;
+    }
+
+    // Calcular tamaño: string (4 bytes + longitud)
+    uint32_t worker_id_len = strlen(mensaje->worker_id);
+    uint32_t buffer_size = sizeof(uint32_t) + worker_id_len;
+
+    // Crear buffer
+    t_buffer* buffer = buffer_create(buffer_size);
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    // Serializar
+    if (buffer_add_string(buffer, mensaje->worker_id) != 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+
+    return buffer;
+}
+
+t_mensaje_worker_id* deserializar_mensaje_worker_id(t_buffer* buffer) {
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    buffer_reset(buffer);
+
+    t_mensaje_worker_id* mensaje = malloc(sizeof(t_mensaje_worker_id));
+    if (mensaje == NULL) {
+        return NULL;
+    }
+
+    // Deserializar worker_id
+    char* worker_id = buffer_read_string(buffer);
+    if (worker_id == NULL) {
+        free(mensaje);
+        return NULL;
+    }
+    strncpy(mensaje->worker_id, worker_id, sizeof(mensaje->worker_id) - 1);
+    mensaje->worker_id[sizeof(mensaje->worker_id) - 1] = '\0';
+    free(worker_id);
+
+    return mensaje;
+}
+
+int recibir_worker_id(int socket_fd, t_mensaje_worker_id* mensaje, t_log* logger) {
+    if (mensaje == NULL || logger == NULL) {
         return -1;
     }
 
-    // Usar la función genérica de utils/conexiones
-    return deserializar_estructura(buffer, tamaño, mensaje, sizeof(t_mensaje_worker));
+    // Recibir buffer
+    t_buffer* buffer = recibir_buffer(socket_fd, logger);
+    if (buffer == NULL) {
+        return -1;
+    }
+
+    // Deserializar mensaje
+    t_mensaje_worker_id* msg_temp = deserializar_mensaje_worker_id(buffer);
+    buffer_destroy(buffer);
+
+    if (msg_temp == NULL) {
+        log_error(logger, "Error al deserializar worker_id");
+        return -1;
+    }
+
+    // Copiar al mensaje destino
+    memcpy(mensaje, msg_temp, sizeof(t_mensaje_worker_id));
+    free(msg_temp);
+
+    return 0;
 }
 
+/* ========================== SERIALIZACIÓN RESULTADO WORKER ========================== */
+
+t_buffer* serializar_resultado_worker(const t_mensaje_worker* mensaje) {
+    if (mensaje == NULL) {
+        return NULL;
+    }
+
+    // Calcular tamaño: int + string1 + string2
+    uint32_t estado_len = strlen(mensaje->estado);
+    uint32_t resultado_len = strlen(mensaje->resultado);
+    uint32_t buffer_size = sizeof(uint32_t) +                      // id_query
+                           (sizeof(uint32_t) + estado_len) +       // estado
+                           (sizeof(uint32_t) + resultado_len);     // resultado
+
+    // Crear buffer
+    t_buffer* buffer = buffer_create(buffer_size);
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    // Serializar campo por campo
+    if (buffer_add_uint32(buffer, (uint32_t)mensaje->id_query) != 0 ||
+        buffer_add_string(buffer, mensaje->estado) != 0 ||
+        buffer_add_string(buffer, mensaje->resultado) != 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+
+    return buffer;
+}
+
+t_mensaje_worker* deserializar_resultado_worker(t_buffer* buffer) {
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    buffer_reset(buffer);
+
+    t_mensaje_worker* mensaje = malloc(sizeof(t_mensaje_worker));
+    if (mensaje == NULL) {
+        return NULL;
+    }
+
+    // Deserializar id_query
+    mensaje->id_query = (int)buffer_read_uint32(buffer);
+
+    // Deserializar estado
+    char* estado = buffer_read_string(buffer);
+    if (estado == NULL) {
+        free(mensaje);
+        return NULL;
+    }
+    strncpy(mensaje->estado, estado, sizeof(mensaje->estado) - 1);
+    mensaje->estado[sizeof(mensaje->estado) - 1] = '\0';
+    free(estado);
+
+    // Deserializar resultado
+    char* resultado = buffer_read_string(buffer);
+    if (resultado == NULL) {
+        free(mensaje);
+        return NULL;
+    }
+    strncpy(mensaje->resultado, resultado, sizeof(mensaje->resultado) - 1);
+    mensaje->resultado[sizeof(mensaje->resultado) - 1] = '\0';
+    free(resultado);
+
+    return mensaje;
+}
+
+int recibir_resultado_de_worker(int socket_fd, t_mensaje_worker* mensaje, t_log* logger) {
+    if (mensaje == NULL || logger == NULL) {
+        return -1;
+    }
+
+    // Recibir buffer
+    t_buffer* buffer = recibir_buffer(socket_fd, logger);
+    if (buffer == NULL) {
+        return -1;
+    }
+
+    // Deserializar mensaje
+    t_mensaje_worker* msg_temp = deserializar_resultado_worker(buffer);
+    buffer_destroy(buffer);
+
+    if (msg_temp == NULL) {
+        log_error(logger, "Error al deserializar resultado de worker");
+        return -1;
+    }
+
+    // Copiar al mensaje destino
+    memcpy(mensaje, msg_temp, sizeof(t_mensaje_worker));
+    free(msg_temp);
+
+    return 0;
+}
+
+// Alias para compatibilidad con código existente
 int recibir_mensaje_de_worker(int socket_fd, t_mensaje_worker* mensaje, t_log* logger) {
+    return recibir_resultado_de_worker(socket_fd, mensaje, logger);
+}
+
+/* ========================== SERIALIZACIÓN INSTRUCCIÓN A WORKER ========================== */
+
+t_buffer* serializar_mensaje_a_worker(const t_mensaje_a_worker* mensaje) {
     if (mensaje == NULL) {
+        return NULL;
+    }
+
+    // Calcular tamaño: string1 + int + int + string2
+    uint32_t worker_id_len = strlen(mensaje->worker_id);
+    uint32_t path_len = strlen(mensaje->path_query);
+    uint32_t buffer_size = (sizeof(uint32_t) + worker_id_len) +    // worker_id
+                           sizeof(uint32_t) +                        // query_id
+                           sizeof(uint32_t) +                        // pc
+                           (sizeof(uint32_t) + path_len);            // path_query
+
+    // Crear buffer
+    t_buffer* buffer = buffer_create(buffer_size);
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    // Serializar campo por campo
+    if (buffer_add_string(buffer, mensaje->worker_id) != 0 ||
+        buffer_add_uint32(buffer, (uint32_t)mensaje->query_id) != 0 ||
+        buffer_add_uint32(buffer, (uint32_t)mensaje->pc) != 0 ||
+        buffer_add_string(buffer, mensaje->path_query) != 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+
+    return buffer;
+}
+
+t_mensaje_a_worker* deserializar_mensaje_a_worker(t_buffer* buffer) {
+    if (buffer == NULL) {
+        return NULL;
+    }
+
+    buffer_reset(buffer);
+
+    t_mensaje_a_worker* mensaje = malloc(sizeof(t_mensaje_a_worker));
+    if (mensaje == NULL) {
+        return NULL;
+    }
+
+    // Deserializar worker_id
+    char* worker_id = buffer_read_string(buffer);
+    if (worker_id == NULL) {
+        free(mensaje);
+        return NULL;
+    }
+    strncpy(mensaje->worker_id, worker_id, sizeof(mensaje->worker_id) - 1);
+    mensaje->worker_id[sizeof(mensaje->worker_id) - 1] = '\0';
+    free(worker_id);
+
+    // Deserializar query_id y pc
+    mensaje->query_id = (int)buffer_read_uint32(buffer);
+    mensaje->pc = (int)buffer_read_uint32(buffer);
+
+    // Deserializar path_query
+    char* path_query = buffer_read_string(buffer);
+    if (path_query == NULL) {
+        free(mensaje);
+        return NULL;
+    }
+    strncpy(mensaje->path_query, path_query, sizeof(mensaje->path_query) - 1);
+    mensaje->path_query[sizeof(mensaje->path_query) - 1] = '\0';
+    free(path_query);
+
+    return mensaje;
+}
+
+int enviar_query_a_worker(int socket_fd, const t_mensaje_a_worker* mensaje, t_log* logger) {
+    if (mensaje == NULL || logger == NULL) {
         return -1;
     }
 
-    char buffer[sizeof(t_mensaje_worker)];
-    int resultado = recibir_mensaje(socket_fd, buffer, sizeof(buffer), logger);
-    
+    // Serializar mensaje
+    t_buffer* buffer = serializar_mensaje_a_worker(mensaje);
+    if (buffer == NULL) {
+        log_error(logger, "Error al serializar mensaje a worker");
+        return -1;
+    }
+
+    // Enviar buffer
+    int resultado = enviar_buffer(socket_fd, buffer, logger);
+    buffer_destroy(buffer);
+
     if (resultado != 0) {
-        return resultado; // Propagar error (-1 o -2)
-    }
-
-    return deserializar_mensaje_worker(buffer, sizeof(buffer), mensaje);
-}
-
-ssize_t enviar_mensaje_a_worker_serializado(int socket_fd, const t_mensaje_worker* mensaje, t_log* logger) {
-    if (mensaje == NULL) {
+        log_error(logger, "Error al enviar query al worker");
         return -1;
     }
 
-    char buffer[sizeof(t_mensaje_worker)];
-    ssize_t bytes_serializados = serializar_mensaje_worker(mensaje, buffer, sizeof(buffer));
-    
-    if (bytes_serializados == -1) {
-        log_error(logger, "Error al serializar mensaje a worker");
-        return -1;
-    }
-
-    return enviar_mensaje(socket_fd, buffer, bytes_serializados, logger);
-}
-
-/* ========================== SERIALIZACIÓN MENSAJE A WORKER ========================== */
-
-ssize_t serializar_mensaje_a_worker(const t_mensaje_a_worker* mensaje, char* buffer, size_t tam_buffer) {
-    if (mensaje == NULL || buffer == NULL) {
-        return -1;
-    }
-
-    // Usar la función genérica de utils/conexiones
-    return serializar_estructura(mensaje, buffer, sizeof(t_mensaje_a_worker), tam_buffer);
-}
-
-ssize_t enviar_query_a_worker(int socket_fd, const t_mensaje_a_worker* mensaje, t_log* logger) {
-    if (mensaje == NULL) {
-        return -1;
-    }
-
-    char buffer[sizeof(t_mensaje_a_worker)];
-    ssize_t bytes_serializados = serializar_mensaje_a_worker(mensaje, buffer, sizeof(buffer));
-    
-    if (bytes_serializados == -1) {
-        log_error(logger, "Error al serializar mensaje a worker");
-        return -1;
-    }
-
-    return enviar_mensaje(socket_fd, buffer, bytes_serializados, logger);
+    return 0;
 }
 

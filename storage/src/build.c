@@ -86,7 +86,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         return -1;
     }
     
-    char respuesta[1024];
+    char respuesta[1024] = "";  // Inicializar con string vacío
     int resultado = 0;
     
     log_debug(estado->logger, "Procesando operación %d para Worker %s - Tabla: %s", 
@@ -94,33 +94,26 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
     
     switch (solicitud->operacion) {
         case OP_CREATE: {
-                // Parsear nombre de archivo y tag
-                /*
-            char file_name[64], tag_name[64];
-            if (sscanf(solicitud->tabla_version, "%63[^:]:%63s", file_name, tag_name) == 2) {
-                if (crear_archivo_fs(estado->fs, file_name, tag_name, estado->logger) == 0) {
-                    snprintf(respuesta, sizeof(respuesta), "OK");
-                    log_info(estado->logger, "Archivo creado: %s:%s", file_name, tag_name);
-                } else {
-                    snprintf(respuesta, sizeof(respuesta), "ERROR: No se pudo crear el archivo");
-                    resultado = -1;
-                }
-            } else {
-                snprintf(respuesta, sizeof(respuesta), "ERROR: Formato de tabla:version inválido");
-                resultado = -1;
-            } 
-            */
-            crear_file(solicitud, estado->logger);
+            t_creacion_file file = crear_file(solicitud, estado->logger);
+            
+            // Log obligatorio
+            log_info(estado->logger, "##%d - File Creado %s:%s", 
+                     solicitud->query_id, file.nombre_archivo, file.tag_inicial);
+            
+            snprintf(respuesta, sizeof(respuesta),
+                "CREATE|archivo:%s|tag:%s|estado:%s|bloques_asignados:%d",
+                file.nombre_archivo, file.tag_inicial, file.estado, file.bloques_asignados);
+            log_debug(estado->logger, "Respuesta CREATE generada: %s", respuesta);
             break;
         }
 
         case OP_TRUNCATE: {
-            // TODO: Implementar truncate de archivo
-            /*
-            snprintf(respuesta, sizeof(respuesta), "OK");
-            log_info(estado->logger, "TODO: Implementar operación TRUNCATE para tabla: %s con tamaño: %d", 
-                     solicitud->tabla_version, solicitud->longitud); */
-             t_truncado_file file = truncar_file(solicitud, estado->logger);
+            t_truncado_file file = truncar_file(solicitud, estado->logger);
+            
+            // Log obligatorio
+            log_info(estado->logger, "##%d - File Truncado %s:%s - Tamaño: %d",
+                     solicitud->query_id, file.nombre_archivo, file.tag, file.nuevo_tamanio);
+            
             snprintf(respuesta, sizeof(respuesta),
                 "TRUNCATED|archivo:%s|tag:%s|nuevo_tamanio:%d|bloques_asignados:%d|bloques_liberados:%d|exito:%d",
                 file.nombre_archivo, file.tag, file.nuevo_tamanio, file.bloques_asignados, file.bloques_liberados, file.exito);
@@ -129,6 +122,11 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
 
         case OP_WRITE: {
             t_escritura_bloque file = escribir_bloque(solicitud, estado->logger);
+            
+            // Log obligatorio
+            log_info(estado->logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d",
+                     solicitud->query_id, file.nombre_archivo, file.tag, file.numero_bloque);
+            
             snprintf(respuesta, sizeof(respuesta),
                 "WRITE|archivo:%s|tag:%s|bloque:%d|exito:%d",
                 file.nombre_archivo, file.tag, file.numero_bloque, file.exito);
@@ -136,54 +134,32 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_FLUSH: {
-            /*
-            // Sincronizar bitmap
-            if (sincronizar_bitmap(estado->fs) == 0) {
-                snprintf(respuesta, sizeof(respuesta), "OK");
-                log_info(estado->logger, "FLUSH ejecutado para tabla: %s", solicitud->tabla_version);
-            } else {
-                snprintf(respuesta, sizeof(respuesta), "ERROR: Error al sincronizar");
-                resultado = -1;
-            }
-                */
+            // TODO: Implementar sincronización de bitmap
+            snprintf(respuesta, sizeof(respuesta), "FLUSH|exito:1");
+            log_debug(estado->logger, "Operación FLUSH (mock) para tabla: %s", solicitud->tabla_version);
             break;
         }
 
         case OP_COMMIT: {
-            /*
-            // Cambiar estado del archivo a COMMITED
-            char file_name[64], tag_name[64];
-            if (sscanf(solicitud->tabla_version, "%63[^:]:%63s", file_name, tag_name) == 2) {
-                t_file_metadata* metadata = cargar_metadatos_archivo(estado->fs, file_name, tag_name, estado->logger);
-                if (metadata != NULL) {
-                    metadata->estado = ESTADO_COMMITED;
-                    if (guardar_metadatos_archivo(estado->fs, metadata, estado->logger) == 0) {
-                        snprintf(respuesta, sizeof(respuesta), "OK");
-                        log_info(estado->logger, "Archivo commiteado: %s:%s", file_name, tag_name);
-                    } else {
-                        snprintf(respuesta, sizeof(respuesta), "ERROR: Error al guardar metadatos");
-                        resultado = -1;
-                    }
-                    destruir_metadatos_archivo(metadata);
-                } else {
-                    snprintf(respuesta, sizeof(respuesta), "ERROR: Archivo no encontrado");
-                    resultado = -1;
-                }
-            } else {
-                snprintf(respuesta, sizeof(respuesta), "ERROR: Formato de tabla:version inválido");
-                resultado = -1;
-            }
-                */
             t_commit_file file = commit_file(solicitud, estado->logger);
+            
+            // Log obligatorio
+            log_info(estado->logger, "##%d - Commit de File:Tag %s:%s",
+                     solicitud->query_id, file.nombre_archivo, file.tag);
+            
             snprintf(respuesta, sizeof(respuesta),
                 "COMMITED|archivo:%s|tag:%s|estado:%s|deduplicados:%d|exito:%d",
                 file.nombre_archivo, file.tag, file.estado, file.bloques_deduplicados, file.exito);
-
             break;
         }
 
         case OP_READ: {
             t_lectura_bloque file = leer_bloque(solicitud, estado->logger);
+            
+            // Log obligatorio
+            log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d",
+                     solicitud->query_id, file.nombre_archivo, file.tag, file.numero_bloque);
+            
             snprintf(respuesta, sizeof(respuesta),
                 "READ|archivo:%s|tag:%s|bloque:%d|contenido:%s|exito:%d",
                 file.nombre_archivo, file.tag, file.numero_bloque, file.contenido, file.exito);
@@ -192,15 +168,24 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
 
         case OP_TAG: {
             t_tag_file file = taggear_file(solicitud, estado->logger);
+            
+            // Log obligatorio
+            log_info(estado->logger, "##%d - Tag creado %s:%s",
+                     solicitud->query_id, file.nombre_archivo, file.tag_destino);
+            
             snprintf(respuesta, sizeof(respuesta),
                 "TAGGED|archivo:%s|origen:%s|destino:%s|estado:%s|exito:%d",
                 file.nombre_archivo, file.tag_origen, file.tag_destino, file.estado, file.exito);
-
             break;
         }
 
         case OP_DELETE: {
             t_eliminacion_tag file = eliminar_tag(solicitud, estado->logger);
+            
+            // Log obligatorio
+            log_info(estado->logger, "##%d - Tag Eliminado %s:%s",
+                     solicitud->query_id, file.nombre_archivo, file.tag);
+            
             snprintf(respuesta, sizeof(respuesta),
                 "DELETE|archivo:%s|tag:%s|exito:%d",
                 file.nombre_archivo, file.tag, file.exito);
@@ -223,8 +208,16 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
     }
     
-    // Enviar respuesta al worker
-    const ssize_t bytes_enviados = enviar_mensaje(conexion->cliente_fd, respuesta, strlen(respuesta), estado->logger);
+    // Serializar y enviar respuesta al worker
+    char buffer_respuesta[2048];
+    ssize_t bytes_serializados = serializar_string(respuesta, buffer_respuesta, sizeof(buffer_respuesta));
+    
+    if (bytes_serializados <= 0) {
+        log_error(estado->logger, "Error al serializar respuesta para Worker %s", conexion->worker_id);
+        return -1;
+    }
+    
+    const ssize_t bytes_enviados = enviar_mensaje(conexion->cliente_fd, buffer_respuesta, bytes_serializados, estado->logger);
     if (bytes_enviados <= 0) {
         log_error(estado->logger, "Error al enviar respuesta a Worker %s", conexion->worker_id);
         resultado = -1;

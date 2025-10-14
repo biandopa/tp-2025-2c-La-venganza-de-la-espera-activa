@@ -78,6 +78,13 @@ typedef struct {
     char path_query[256];
 } t_mensaje_a_worker;
 
+// Estructura para enviar respuestas del Master al Query Control
+typedef struct {
+    char tipo[16];          // "RESULTADO", "END", "ERROR"
+    char archivo[128];      // Nombre del archivo (si aplica)
+    char contenido[512];    // Contenido o mensaje
+} t_respuesta_master;
+
 /* -------------------------- Estado Global de Master ---------------------------- */
 
 // Estructura para pasar argumentos seguros a threads de conexión
