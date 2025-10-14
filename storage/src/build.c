@@ -110,7 +110,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
                 resultado = -1;
             } 
             */
-            crear_file(solicitud);
+            crear_file(solicitud, estado->logger);
             break;
         }
 
@@ -120,7 +120,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
             snprintf(respuesta, sizeof(respuesta), "OK");
             log_info(estado->logger, "TODO: Implementar operación TRUNCATE para tabla: %s con tamaño: %d", 
                      solicitud->tabla_version, solicitud->longitud); */
-             t_truncado_file file = truncar_file(solicitud);
+             t_truncado_file file = truncar_file(solicitud, estado->logger);
             snprintf(respuesta, sizeof(respuesta),
                 "TRUNCATED|archivo:%s|tag:%s|nuevo_tamanio:%d|bloques_asignados:%d|bloques_liberados:%d|exito:%d",
                 file.nombre_archivo, file.tag, file.nuevo_tamanio, file.bloques_asignados, file.bloques_liberados, file.exito);
@@ -128,7 +128,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_WRITE: {
-            t_escritura_bloque file = escribir_bloque(solicitud);
+            t_escritura_bloque file = escribir_bloque(solicitud, estado->logger);
             snprintf(respuesta, sizeof(respuesta),
                 "WRITE|archivo:%s|tag:%s|bloque:%d|exito:%d",
                 file.nombre_archivo, file.tag, file.numero_bloque, file.exito);
@@ -174,7 +174,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
                 resultado = -1;
             }
                 */
-            t_commit_file file = commit_file(solicitud);
+            t_commit_file file = commit_file(solicitud, estado->logger);
             snprintf(respuesta, sizeof(respuesta),
                 "COMMITED|archivo:%s|tag:%s|estado:%s|deduplicados:%d|exito:%d",
                 file.nombre_archivo, file.tag, file.estado, file.bloques_deduplicados, file.exito);
@@ -183,7 +183,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_READ: {
-            t_lectura_bloque file = leer_bloque(solicitud);
+            t_lectura_bloque file = leer_bloque(solicitud, estado->logger);
             snprintf(respuesta, sizeof(respuesta),
                 "READ|archivo:%s|tag:%s|bloque:%d|contenido:%s|exito:%d",
                 file.nombre_archivo, file.tag, file.numero_bloque, file.contenido, file.exito);
@@ -191,7 +191,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_TAG: {
-            t_tag_file file = taggear_file(solicitud);
+            t_tag_file file = taggear_file(solicitud, estado->logger);
             snprintf(respuesta, sizeof(respuesta),
                 "TAGGED|archivo:%s|origen:%s|destino:%s|estado:%s|exito:%d",
                 file.nombre_archivo, file.tag_origen, file.tag_destino, file.estado, file.exito);
@@ -200,7 +200,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_DELETE: {
-            t_eliminacion_tag file = eliminar_tag(solicitud);
+            t_eliminacion_tag file = eliminar_tag(solicitud, estado->logger);
             snprintf(respuesta, sizeof(respuesta),
                 "DELETE|archivo:%s|tag:%s|exito:%d",
                 file.nombre_archivo, file.tag, file.exito);

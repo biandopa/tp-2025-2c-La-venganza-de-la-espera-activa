@@ -67,32 +67,32 @@ typedef struct {
 /**
  * Procesa la operación CREATE recibida desde un worker y devuelve un objeto mock.
  */
-t_creacion_file crear_file(const t_solicitud_storage* solicitud);
+t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_log* logger);
 
 /**
  * Procesa la operación TRUNCATE recibida desde un worker y devuelve un objeto mock.
  */
-t_truncado_file truncar_file(const t_solicitud_storage* solicitud);
+t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_log* logger);
 /**
  * Procesa la operación TAG recibida desde un worker y devuelve un objeto mock.
  */
-t_tag_file taggear_file(const t_solicitud_storage* solicitud);
+t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_log* logger);
 /**
  * Procesa la operación COMMIT recibida desde un worker y devuelve un objeto mock.
  */
-t_commit_file commit_file(const t_solicitud_storage* solicitud);
+t_commit_file commit_file(const t_solicitud_storage* solicitud, t_log* logger);
 
 /**
  * Procesa la operación WRITE recibida desde un worker y devuelve un objeto mock.
  */
-t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud);
+t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_log* logger);
 /**
  * Procesa la operación READ recibida desde un worker y devuelve un objeto mock.
  */
-t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud);
+t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_log* logger);
 /**
  * Procesa la operación DELETE recibida desde un worker y devuelve un objeto mock.
  */
-t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud);
+t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_log* logger);
 
 #endif

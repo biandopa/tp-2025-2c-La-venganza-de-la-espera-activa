@@ -46,12 +46,30 @@ int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instru
     while (instrucciones[query->pc] != NULL) {        
         const char* instruccion_actual = instrucciones[query->pc];
         
+        // Log obligatorio - Fetch Instrucción
+        // Remover salto de línea al final si existe
+        char instruccion_limpia[512];
+        strncpy(instruccion_limpia, instruccion_actual, sizeof(instruccion_limpia) - 1);
+        instruccion_limpia[sizeof(instruccion_limpia) - 1] = '\0';
+        // Quitar salto de línea al final
+        size_t len = strlen(instruccion_limpia);
+        if (len > 0 && instruccion_limpia[len-1] == '\n') {
+            instruccion_limpia[len-1] = '\0';
+        }
+        
+        log_info(estado->logger, "## Query %d: FETCH - Program Counter: %d - %s", 
+                 query->pid, query->pc, instruccion_limpia);
+        
         // Ejecutar instrucción
-        if (ejecutar_instruccion(estado, instruccion_actual) != 0) {
+        if (ejecutar_instruccion(estado, instruccion_actual, query->pid) != 0) {
             log_error(estado->logger, "## Query %d: Error al ejecutar instrucción %d: %s", 
-                     query->pid, query->pc, instruccion_actual);
+                     query->pid, query->pc, instruccion_limpia);
             return -1;
         }
+        
+        // Log obligatorio - Instrucción realizada
+        log_info(estado->logger, "## Query %d: - Instrucción realizada: %s", 
+                 query->pid, instruccion_limpia);
         
         // Incrementar PC después de ejecutar exitosamente
         query->pc++;
@@ -68,7 +86,7 @@ int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instru
     return 0;
 }
 
-int ejecutar_instruccion(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_instruccion(t_worker_estado* estado, const char* instruccion, const int query_id) {
     if (estado == NULL || instruccion == NULL) {
         return -1;
     }
@@ -88,23 +106,23 @@ int ejecutar_instruccion(t_worker_estado* estado, const char* instruccion) {
     // Ejecutar según el comando
     switch (obtener_comando(comando)) {
     case CMD_CREATE:
-        return ejecutar_create(estado, instruccion);
+        return ejecutar_create(estado, instruccion, query_id);
     case CMD_TRUNCATE:
-        return ejecutar_truncate(estado, instruccion);
+        return ejecutar_truncate(estado, instruccion, query_id);
     case CMD_WRITE:
-        return ejecutar_write(estado, instruccion);
+        return ejecutar_write(estado, instruccion, query_id);
     case CMD_READ:
-        return ejecutar_read(estado, instruccion);
+        return ejecutar_read(estado, instruccion, query_id);
     case CMD_TAG:
-        return ejecutar_tag(estado, instruccion);
+        return ejecutar_tag(estado, instruccion, query_id);
     case CMD_COMMIT:
-        return ejecutar_commit(estado, instruccion);
+        return ejecutar_commit(estado, instruccion, query_id);
     case CMD_FLUSH:
-        return ejecutar_flush(estado, instruccion);
+        return ejecutar_flush(estado, instruccion, query_id);
     case CMD_DELETE:
-        return ejecutar_delete(estado, instruccion);
+        return ejecutar_delete(estado, instruccion, query_id);
     case CMD_END:
-        return ejecutar_end(estado, instruccion);
+        return ejecutar_end(estado, instruccion, query_id);
     default:
         log_error(estado->logger, "Comando no reconocido: %s", comando);
         return -1;
@@ -112,7 +130,7 @@ int ejecutar_instruccion(t_worker_estado* estado, const char* instruccion) {
 }
 
 // Implementaciones de cada instrucción
-int ejecutar_create(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_create(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -141,6 +159,7 @@ int ejecutar_create(t_worker_estado* estado, const char* instruccion) {
 
     // Construir parámetros y ejecutar operación
     parametros_operacion_t params = {
+        .query_id = query_id,
         .nombre_archivo = nombre_archivo,
         .tag = tag
     };
@@ -150,7 +169,7 @@ int ejecutar_create(t_worker_estado* estado, const char* instruccion) {
     return resultado;
 }
 
-int ejecutar_truncate(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -182,6 +201,7 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion) {
 
     // Construir parámetros y ejecutar operación
     parametros_operacion_t params = {
+        .query_id = query_id,
         .nombre_archivo = nombre_archivo,
         .tag = tag,
         .tamanio = tamanio
@@ -192,7 +212,7 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion) {
     return resultado;
 }
 
-int ejecutar_write(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -228,7 +248,7 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion) {
     return 0;
 }
 
-int ejecutar_read(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -277,7 +297,7 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion) {
     return 0;
 }
 
-int ejecutar_tag(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_tag(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -320,6 +340,7 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion) {
 
     // Construir parámetros y ejecutar operación
     parametros_operacion_t params = {
+        .query_id = query_id,
         .nombre_archivo = nombre_origen,
         .tag = tag_origen,
         .nombre_destino = nombre_destino,
@@ -331,7 +352,7 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion) {
     return resultado;
 }
 
-int ejecutar_commit(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_commit(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -348,7 +369,7 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion) {
     // Ejecutar FLUSH implícito antes del COMMIT
     char flush_instruccion[256];
     snprintf(flush_instruccion, sizeof(flush_instruccion), "FLUSH %s", file_tag);
-    if (ejecutar_flush(estado, flush_instruccion) != 0) {
+    if (ejecutar_flush(estado, flush_instruccion, query_id) != 0) {
         log_error(estado->logger, "Error en FLUSH implícito antes de COMMIT");
         return -1;
     }
@@ -368,6 +389,7 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion) {
 
     // Construir parámetros y ejecutar operación
     const parametros_operacion_t params = {
+        .query_id = query_id,
         .nombre_archivo = nombre_archivo,
         .tag = tag
     };
@@ -377,7 +399,7 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion) {
     return resultado;
 }
 
-int ejecutar_flush(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -416,6 +438,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion) {
 
     // Por ahora solo envía FLUSH genérico al Storage
     parametros_operacion_t params = {
+        .query_id = query_id,
         .nombre_archivo = nombre_archivo,
         .tag = tag
     };
@@ -425,7 +448,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion) {
     return resultado;
 }
 
-int ejecutar_delete(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_delete(t_worker_estado* estado, const char* instruccion, const int query_id) {
     char instruccion_copia[512];
     strncpy(instruccion_copia, instruccion, sizeof(instruccion_copia) - 1);
     instruccion_copia[sizeof(instruccion_copia) - 1] = '\0';
@@ -454,6 +477,7 @@ int ejecutar_delete(t_worker_estado* estado, const char* instruccion) {
 
     // Construir parámetros y ejecutar operación
     parametros_operacion_t params = {
+        .query_id = query_id,
         .nombre_archivo = nombre_archivo,
         .tag = tag
     };
@@ -463,7 +487,7 @@ int ejecutar_delete(t_worker_estado* estado, const char* instruccion) {
     return resultado;
 }
 
-int ejecutar_end(t_worker_estado* estado, const char* instruccion) {
+int ejecutar_end(t_worker_estado* estado, const char* instruccion, const int query_id) {
     // TODO: Ejecutar FLUSH implícito para TODOS los archivos modificados
     // El enunciado especifica: "Esta instrucción deberá ser ejecutada implícitamente...
     // Previo a realizar el desalojo de la Query del Worker (para todos los File:Tag eventualmente modificados)"

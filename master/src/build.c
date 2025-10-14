@@ -190,11 +190,12 @@ void* manejar_conexion_cliente(void* arg) {
             // Agregar conexión a la lista
             pthread_mutex_lock(&estado->mutex_conexiones_worker);
             list_add(estado->conexiones_activas_worker, nueva_conexion);
+            int cantidad_workers = list_size(estado->conexiones_activas_worker);
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
-            // TODO: Cambiar a log_debug
-            log_info(estado->logger, "## Se conecta el Worker %s - FD: %d", 
-                     nueva_conexion->worker_id, cliente_fd);
+            // Log obligatorio - Conexión de Worker
+            log_info(estado->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", 
+                     nueva_conexion->worker_id, cantidad_workers);
 
             // Nota: No llamar a recibir_mensaje_worker() aquí
             // El Worker esperará pasivamente a recibir queries del Master
@@ -254,10 +255,9 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     //Encolo la query en READY
     cola_push(nueva_query);
 
-    // Log obligatorio - Query en estado READY
-    log_info(estado->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - "
-             "Id asignado: %d. Nivel multiprocesamiento %d", mensaje->archivo_query, mensaje->prioridad,
-             nueva_query->id, list_size(estado->conexiones_activas_worker));
+    // Log obligatorio - Conexión de Query Control
+    log_info(estado->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d", 
+             mensaje->archivo_query, mensaje->prioridad, nueva_query->id, list_size(estado->conexiones_activas_worker));
 
     log_debug(estado->logger, "## Query ID %d en estado %s, esperando asignación de Worker",
               nueva_query->id, obtener_estado_query(nueva_query));

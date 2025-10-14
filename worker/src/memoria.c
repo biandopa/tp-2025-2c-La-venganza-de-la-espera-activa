@@ -120,6 +120,11 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
     // 3. Escribir datos en los marcos correspondientes
     // 4. Marcar páginas como modificadas
     
+    // Log obligatorio - Escritura Memoria (TODO: Agregar query_id como parámetro cuando se implemente completamente)
+    // TODO: Parsear file_tag para extraer File y Tag por separado
+    log_info(logger, "Query <QUERY_ID>: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", 
+             direccion, datos);
+    
     log_warning(logger, "STUB: escribir_en_memoria - Implementación pendiente para %s en dirección %d", file_tag, direccion);
     return 0; // Retornar OK temporalmente
 }
@@ -140,5 +145,11 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     log_warning(logger, "STUB: leer_de_memoria - Implementación pendiente para %s desde dirección %d", file_tag, direccion);
     // Temporalmente llenar buffer con datos de prueba
     snprintf(buffer, tamanio, "STUB_DATA");
+    
+    // Log obligatorio - Lectura Memoria (TODO: Agregar query_id como parámetro cuando se implemente completamente)
+    // TODO: Parsear file_tag para extraer File y Tag por separado
+    log_info(logger, "Query <QUERY_ID>: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
+             direccion, tamanio, buffer);
+    
     return 0; // Retornar OK temporalmente
 }

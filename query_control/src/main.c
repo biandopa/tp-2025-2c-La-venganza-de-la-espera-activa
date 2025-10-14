@@ -113,7 +113,7 @@ int main(int argc, char* argv[]) {
         sscanf(buffer, "{\"archivo\":\"%127[^\"]\", \"contenido\":\"%511[^\"]\"}", archivo_recibido, contenido);
 
         // Log obligatorio
-        log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", archivo_recibido, contenido);
+        log_info(logger, "## Lectura realizada: File %s, contenido: %s", archivo_recibido, contenido);
     }
 
     if (bytes_recibidos == 0) {

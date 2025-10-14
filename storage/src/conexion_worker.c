@@ -104,6 +104,13 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
             if (bytes_recibidos == 0) {
                 log_debug(estado->logger, "## Worker %s cerró la conexión (FD: %d)", 
                          conexion->worker_id, conexion->cliente_fd);
+                
+                // Log obligatorio - Desconexión de Worker
+                pthread_mutex_lock(&estado->mutex_conexiones_worker);
+                const int cantidad_workers = estado->worker_count;
+                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+                log_info(estado->logger, "##Se desconecta el Worker %s - Cantidad de Workers: %d", 
+                         conexion->worker_id, cantidad_workers);
             } else {
                 log_error(estado->logger, "Error al recibir mensaje de Worker %s (FD: %d)", 
                          conexion->worker_id, conexion->cliente_fd);
@@ -205,6 +212,7 @@ int parsear_solicitud_worker(const char* mensaje, t_solicitud_storage* solicitud
     
     // Inicializar la solicitud
     solicitud->operacion = OP_UNKNOWN;
+    solicitud->query_id = 0;
     memset(solicitud->tabla_version, 0, sizeof(solicitud->tabla_version));
     memset(solicitud->parametros, 0, sizeof(solicitud->parametros));
     memset(solicitud->contenido, 0, sizeof(solicitud->contenido));
@@ -221,6 +229,20 @@ int parsear_solicitud_worker(const char* mensaje, t_solicitud_storage* solicitud
     const char* token = strtok(mensaje_copia, " ");
     if (token == NULL) {
         return -1;
+    }
+    
+    // Verificar si el mensaje incluye QUERY_ID
+    if (strcmp(token, "QUERY_ID") == 0) {
+        // Leer el query_id
+        token = strtok(NULL, " ");
+        if (token != NULL) {
+            solicitud->query_id = atoi(token);
+        }
+        // Leer el siguiente token que será la operación
+        token = strtok(NULL, " ");
+        if (token == NULL) {
+            return -1;
+        }
     }
     
     // Determinar la operación

@@ -149,8 +149,9 @@ int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
             return -1;
         }
         
-        log_debug(logger, "## Query ID %d (archivo: %s, PC: %d) enviada al Worker %s (FD: %d)", 
-                 query->id, query->archivo_query, query->pc, worker->worker_id, worker->cliente_fd);
+        // Log obligatorio - Envío de Query a Worker
+        log_info(logger, "## Se envía la Query %d (%d) al Worker %s", 
+                 query->id, query->prioridad, worker->worker_id);
     } else {
         // Revertir asignación en caso de error
         pthread_mutex_lock(&estado_global->mutex_conexiones_worker);

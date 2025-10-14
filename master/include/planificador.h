@@ -49,7 +49,7 @@ t_query* cola_pop();
 
 /**
  * @brief Loop de planificación que se ejecuta en un hilo aparte
- * @param arg Puntero al logger para registrar eventos
+ * @param arg Puntero al t_master_estado con el estado del Master
  * @return Void*
  */
 void* loop_planificacion(void* arg);

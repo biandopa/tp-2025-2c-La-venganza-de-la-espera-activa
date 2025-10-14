@@ -93,6 +93,10 @@ int main(const int argc, char* argv[]) {
             break;
         }
 
+        // Log obligatorio - Recepción de Query
+        log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", 
+                 mensaje_recibido.query_id, mensaje_recibido.path_query);
+
         t_query_worker* query = crear_query_worker(mensaje_recibido.query_id, mensaje_recibido.pc, mensaje_recibido.path_query);
         if (query == NULL) {
             log_error(logger, "Error al crear estructura de query");

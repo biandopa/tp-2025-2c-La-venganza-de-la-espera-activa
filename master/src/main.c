@@ -75,20 +75,6 @@ int main(const int argc, char* argv[]) {
     // Inicializar la cola de queries
     cola_init();
 
-    // Lanzar hilo de planificación
-    pthread_t planificador_thread;
-    pthread_create(&planificador_thread, NULL, loop_planificacion, logger);
-
-    // Lanzar hilo de aging solo si corresponde
-    if (strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo_aging > 0) {
-        intervalo_aging_ms = tiempo_aging;  // variable global
-        pthread_t aging_thread;
-        pthread_create(&aging_thread, NULL, loop_aging, NULL);
-        log_debug(logger, "## Aging activado cada %d ms", tiempo_aging);
-    } else {
-        log_debug(logger, "## Aging desactivado");
-    }
-
     // Inicializar estado del Master
     t_master_estado* estado = inicializar_master_estado(server_fd, logger);
     if (estado == NULL) {
@@ -96,6 +82,20 @@ int main(const int argc, char* argv[]) {
         config_destroy(config);
         log_destroy(logger);
         return EXIT_FAILURE;
+    }
+
+    // Lanzar hilo de planificación
+    pthread_t planificador_thread;
+    pthread_create(&planificador_thread, NULL, loop_planificacion, estado);
+
+    // Lanzar hilo de aging solo si corresponde
+    if (strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo_aging > 0) {
+        intervalo_aging_ms = tiempo_aging;  // variable global
+        pthread_t aging_thread;
+        pthread_create(&aging_thread, NULL, loop_aging, estado);
+        log_debug(logger, "## Aging activado cada %d ms", tiempo_aging);
+    } else {
+        log_debug(logger, "## Aging desactivado");
     }
 
     // Configurar manejo de señales para cerrar adecuadamente el Master

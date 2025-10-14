@@ -26,6 +26,7 @@ typedef enum {
  * por todas las operaciones.
  */
 typedef struct {
+    int query_id;                  ///< ID de la query que realiza la operación
     const char* nombre_archivo;    ///< Nombre del archivo
     const char* tag;               ///< Tag del archivo
     const char* nombre_destino;    ///< Nombre del archivo destino (solo TAG)
