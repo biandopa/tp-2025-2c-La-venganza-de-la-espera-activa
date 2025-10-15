@@ -55,21 +55,23 @@ char* obtener_estado_query(const t_query* query);
 //t_query* buscar_query_por_id(t_master_estado* estado, int query_id);
 
 /**
- * @brief Envía un mensaje a un Query Control específico basado en el ID de query
+ * @brief Envía un mensaje estructurado a un Query Control
  * @param estado Estado del Master
  * @param query Puntero a la query
- * @param mensaje Mensaje a enviar
+ * @param tipo Tipo de respuesta: "RESULTADO", "END", "ERROR"
+ * @param archivo Nombre del archivo (opcional)
+ * @param contenido Contenido o mensaje (opcional)
  * @return 0 si fue exitoso, -1 en caso de error
  */
-int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* mensaje);
+int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* tipo, const char* archivo, const char* contenido);
 
 /**
- * @brief Envío del contenido de la query al worker asignado y el archivo al worker
- * @param cliente_fd File descriptor del worker
+ * @brief Envía un resultado de lectura al Query Control
+ * @param cliente_fd File descriptor del Query Control
  * @param logger Logger para registrar el envío
- * @param contenido_query Contenido de la query a enviar
- * @param archivo_query Nombre del archivo de la query
+ * @param contenido_query Contenido leído
+ * @param archivo_query Nombre del archivo leído
  */
-void enviar_mensaje_a_worker(int cliente_fd, t_log* logger, const char* contenido_query, const char* archivo_query);
+void enviar_resultado_a_query_control(int cliente_fd, t_log* logger, const char* contenido_query, const char* archivo_query);
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_ESTADOS_H

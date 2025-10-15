@@ -12,7 +12,7 @@
 #define ACCEPT_ERROR_WRONG_TYPE       -8
 #define ACCEPT_ERROR_SOCKET_CLOSED    -9
 
-// Códigos de error para recibir_mensaje_mejorado()
+// Códigos de error para recibir_mensaje()
 #define RECV_ERROR_GENERAL            -1
 #define RECV_ERROR_CONN_CLOSED        -2
 

@@ -11,6 +11,13 @@ struct t_mensaje_a_master {
     int prioridad;
 };
 
+// Estructura para recibir respuestas del Master
+typedef struct {
+    char tipo[16];          // "RESULTADO", "END", "ERROR"
+    char archivo[128];      // Nombre del archivo (si aplica)
+    char contenido[512];    // Contenido o mensaje
+} t_respuesta_master;
+
 /**
  * @brief Crea un mensaje para enviar al Master
  * @param archivo_query Nombre del archivo de query

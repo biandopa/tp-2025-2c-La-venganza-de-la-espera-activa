@@ -99,7 +99,8 @@ void encolar_prioridad(t_query* query) {
 
 //Loop de planificacion en hilo aparte
 void* loop_planificacion(void* arg) {
-    t_log* logger = arg;
+    t_master_estado* estado = (t_master_estado*)arg;
+    t_log* logger = estado->logger;
 
     while (1) {
         // Esperar hasta que haya una query disponible (bloqueo eficiente)
@@ -246,10 +247,20 @@ int desalojar_worker(const int worker_id) {
     cambiar_estado_query(query_desalojada, ESTADO_READY, estado_global->logger);
     
     // Desasignar el worker de la query y viceversa
+    int query_id_desalojada = query_desalojada->id;
+    int prioridad_desalojada = query_desalojada->prioridad;
+    char worker_id_str[16];
+    strncpy(worker_id_str, worker->worker_id, sizeof(worker_id_str) - 1);
+    worker_id_str[sizeof(worker_id_str) - 1] = '\0';
+    
     query_desalojada->worker_asignado = -1;
     worker->query_asignada = NULL;
     
     pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
+    
+    // Log obligatorio - Desalojo de Query en Worker
+    log_info(estado_global->logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: PRIORIDAD", 
+             query_id_desalojada, prioridad_desalojada, worker_id_str);
     
     // Reencolar la query según el algoritmo
     if (strcmp(algoritmo, "PRIORIDADES") == 0) {
@@ -260,7 +271,7 @@ int desalojar_worker(const int worker_id) {
     
     log_debug(estado_global->logger, 
              "## Worker %d desalojado, Query ID %d (PC:%d) vuelve a READY y es reencolada", 
-             worker_id, query_desalojada->id, query_desalojada->pc);
+             worker_id, query_id_desalojada, query_desalojada->pc);
     
     return 0; // Éxito
 }

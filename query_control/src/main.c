@@ -5,10 +5,8 @@
 #include <commons/config.h>
 #include <commons/log.h>
 #include "../../utils/include/conexiones.h"
-#include "../include/tipos.h"
 #include "../include/serializacion.h"
-
-#define TIPO_CLIENTE "NEW_QUERY_CONTROL"
+#include "../include/tipos.h"
 
 // argc -> Argument Count
 // argv -> Argument Vector (Array de Strings)
@@ -58,9 +56,7 @@ int main(int argc, char* argv[]) {
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
 
     // Enviar tipo de cliente para que Master lo identifique
-    const char* tipo_cliente = TIPO_CLIENTE;
-    ssize_t bytes_enviados = enviar_tipo_cliente(master_fd, tipo_cliente, logger);
-    if (bytes_enviados == -1) {
+    if (enviar_tipo_cliente(master_fd, NEW_QUERY_CONTROL, logger) != 0) {
         log_error(logger, "Error al enviar tipo de cliente");
         cerrar_socket(master_fd, logger);
         config_destroy(config);
@@ -81,7 +77,7 @@ int main(int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
     
-    bytes_enviados = enviar_mensaje_a_master(master_fd, mensaje, logger);
+    ssize_t bytes_enviados = enviar_mensaje_a_master(master_fd, mensaje, logger);
     if (bytes_enviados == -1) {
         log_error(logger, "Error al enviar mensaje a master");
         free(mensaje);
@@ -96,32 +92,31 @@ int main(int argc, char* argv[]) {
     log_info(logger, "## Solicitud de ejecución de Query: %s, prioridad: %d", archivo_query, prioridad);
 
     // Después de enviar el mensaje al Master, esperar mensajes de respuesta
-    char buffer[512];
-    ssize_t bytes_recibidos;
+    t_respuesta_master* respuesta;
 
-    while ((bytes_recibidos = recibir_mensaje(master_fd, buffer, sizeof(buffer), logger)) > 0) {
-        log_debug(logger, "Mensaje recibido del Master: %s", buffer);
+    while ((respuesta = recibir_respuesta_de_master(master_fd, logger)) != NULL) {
+        log_debug(logger, "Respuesta recibida del Master - Tipo: %s", respuesta->tipo);
 
         // Si el mensaje indica finalización, salir del bucle
-        if (strstr(buffer, "END") != NULL) {
+        if (strcmp(respuesta->tipo, "END") == 0) {
             // Log obligatorio
-            // TODO: Ver qué es el motivo ???
-            log_info(logger, "## Query Finalizada - %s", buffer);
+            log_info(logger, "## Query Finalizada - %s", respuesta->contenido);
+            free(respuesta);
             break;
         }
 
-        char archivo_recibido[128];
-        char contenido[512];
-        sscanf(buffer, "{\"archivo\":\"%127[^\"]\", \"contenido\":\"%511[^\"]\"}", archivo_recibido, contenido);
+        // Si es un resultado de lectura
+        if (strcmp(respuesta->tipo, "RESULTADO") == 0) {
+            // Log obligatorio
+            log_info(logger, "## Lectura realizada: File %s, contenido: %s", 
+                     respuesta->archivo, respuesta->contenido);
+        }
 
-        // Log obligatorio
-        log_info(logger, "## Lectura realizada: Archivo %s, contenido: %s", archivo_recibido, contenido);
+        free(respuesta);
     }
 
-    if (bytes_recibidos == 0) {
-        log_info(logger, "El Master cerró la conexión.");
-    } else if (bytes_recibidos < 0) {
-        log_error(logger, "Error al recibir datos del Master.");
+    if (respuesta == NULL) {
+        log_info(logger, "Error al recibir respuestas del Master o conexión cerrada.");
     }
 
 

@@ -39,6 +39,7 @@ typedef enum {
 // Estructura para una solicitud de operación del Storage
 typedef struct {
     t_storage_operation operacion;
+    int query_id;               // ID de la query que solicita la operación
     char tabla_version[64];     // Nombre de tabla:version (ej: "MATERIAS:BASE")
     char parametros[256];       // Parámetros adicionales según la operación
     int posicion;               // Para READ/WRITE (posición en el archivo)
