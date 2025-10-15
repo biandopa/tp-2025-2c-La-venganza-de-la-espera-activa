@@ -6,6 +6,7 @@
 #include "../../utils/include/conexiones.h"
 #include "../include/planificador.h"
 #include "../include/serializacion.h"
+#include "../include/estados.h"
 
 t_master_estado* inicializar_master_estado(const int server_fd, t_log* logger) {
     t_master_estado* estado = malloc(sizeof(t_master_estado));
@@ -187,13 +188,32 @@ void* manejar_conexion_cliente(void* arg) {
             log_info(estado->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", 
                      nueva_conexion->worker_id, cantidad_workers);
 
-            // Nota: No llamar a recibir_mensaje_worker() aquí
-            // El Worker esperará pasivamente a recibir queries del Master
-            // El Master enviará queries cuando sea necesario, y el Worker responderá
-            // No necesitamos un thread bloqueado esperando mensajes del Worker
+            // Crear thread para escuchar mensajes del Worker
+            pthread_t thread_worker;
+            pthread_attr_t attr_worker;
+            pthread_attr_init(&attr_worker);
+            pthread_attr_setdetachstate(&attr_worker, PTHREAD_CREATE_DETACHED);
             
-            // El thread termina aquí - la conexión permanece en la lista
-            // y será usada por el planificador cuando asigne queries
+            int resultado_thread = pthread_create(&thread_worker, &attr_worker, 
+                                                   (void* (*)(void*))recibir_mensaje_worker, 
+                                                   nueva_conexion);
+            pthread_attr_destroy(&attr_worker);
+            
+            if (resultado_thread != 0) {
+                log_error(estado->logger, "Error al crear thread para Worker %s", nueva_conexion->worker_id);
+                // Remover de la lista en caso de error
+                pthread_mutex_lock(&estado->mutex_conexiones_worker);
+                list_remove(estado->conexiones_activas_worker, list_size(estado->conexiones_activas_worker) - 1);
+                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+                cerrar_socket(cliente_fd, estado->logger);
+                free(nueva_conexion);
+                err = -1;
+                break;
+            }
+            
+            // Almacenar el thread_id en la conexión
+            nueva_conexion->thread_id = thread_worker;
+            
             break;
         }
     default:
@@ -255,30 +275,14 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     // Liberar memoria del mensaje ya que no lo necesitamos más
     free(mensaje);
 
-    /*// Asignar worker y cambiar estado a EXEC
-    if (asignar_query_a_worker(nueva_query, worker_seleccionado, estado->logger) == 0)
-    {
-        log_debug(estado->logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d",
-                  nueva_query->id, worker_seleccionado);
-
-        // TODO: Eliminar esto, solo es un ejemplo de cómo enviar resultado al Query Control
-        const char* contenido_query = "SELECT * FROM tabla WHERE campo = 'valor';";
-        enviar_resultado_a_query_control(conexion->cliente_fd, estado->logger, contenido_query, mensaje->archivo_query);
-
-        sleep(5); // Simular tiempo de ejecución
-        // Enviar respuesta inmediata de finalización usando el sistema de buffers
-        if (enviar_mensaje_a_query_control(estado, nueva_query, "END", "", "") == 0) {
-            log_debug(estado->logger, "## Mensaje de finalización enviado exitosamente al Query Control");
-        } else {
-            log_error(estado->logger, "## Error al enviar mensaje de finalización al Query Control");
-        }
-
-        // Cambiar estado a EXIT
-        cambiar_estado_query(nueva_query, ESTADO_EXIT, estado->logger);
-    } else
-    {
-        log_error(estado->logger, "Error al asignar worker a la query ID %d", nueva_query->id);
+    // Esperar a que la query finalice usando variable de condición
+    pthread_mutex_lock(&nueva_query->mutex_finalizacion);
+    while (!nueva_query->finalizada && estado->running) {
+        pthread_cond_wait(&nueva_query->cond_finalizacion, &nueva_query->mutex_finalizacion);
     }
+    pthread_mutex_unlock(&nueva_query->mutex_finalizacion);
+
+    log_debug(estado->logger, "## Query ID %d finalizada, cerrando conexión con Query Control", nueva_query->id);
 
     // Limpiar recursos de la conexión
     conexion->activa = 0;
@@ -295,8 +299,9 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     }
     pthread_mutex_unlock(&estado->mutex_conexiones_query);
 
-    log_debug(estado->logger, "## Thread de conexión finalizado exitosamente (FD: %d)", conexion->cliente_fd);
-    free(conexion);*/
+    log_debug(estado->logger, "## Thread de Query Control finalizado exitosamente (FD: %d)", conexion->cliente_fd);
+    free(conexion);
+    
     return 0; // Retorna éxito
 }
 
@@ -313,15 +318,77 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_master_estado* estad
         if (err != 0) {
             // Conexión cerrada por el cliente o error
             if (err == -2) {
-                log_debug(estado->logger, "## Conexión de Worker cerrada (FD: %d)", conexion->cliente_fd);
+                log_debug(estado->logger, "## Conexión de Worker %s cerrada (FD: %d)", 
+                         conexion->worker_id, conexion->cliente_fd);
             } else {
-                log_error(estado->logger, "Error al recibir mensaje de Worker (FD: %d)", conexion->cliente_fd);
+                log_error(estado->logger, "Error al recibir mensaje de Worker %s (FD: %d)", 
+                         conexion->worker_id, conexion->cliente_fd);
             }
-            free(mensaje);
-            return (void*)-1;
+            break;
         }
 
-        // 1. Parsear el mensaje recibido
+        // Buscar la query correspondiente al mensaje recibido
+        t_query* query = buscar_query_por_id(mensaje->id_query, estado);
+        if (query == NULL) {
+            log_error(estado->logger, "No se encontró la query con ID %d para el mensaje del Worker %s", 
+                     mensaje->id_query, conexion->worker_id);
+            continue;
+        }
+
+        // Determinar el tipo de mensaje según el estado
+        char tipo_mensaje[16];
+        if (strcmp(mensaje->estado, "END") == 0) {
+            strcpy(tipo_mensaje, "END");
+        } else if (strcmp(mensaje->estado, "ERROR") == 0) {
+            strcpy(tipo_mensaje, "ERROR");
+        } else {
+            strcpy(tipo_mensaje, "RESULTADO");
+        }
+
+        // Preparar respuesta para enviar al Query Control
+        t_respuesta_master respuesta;
+        strncpy(respuesta.tipo, tipo_mensaje, sizeof(respuesta.tipo) - 1);
+        respuesta.tipo[sizeof(respuesta.tipo) - 1] = '\0';
+        
+        strncpy(respuesta.archivo, query->archivo_query, sizeof(respuesta.archivo) - 1);
+        respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+        
+        strncpy(respuesta.contenido, mensaje->resultado, sizeof(respuesta.contenido) - 1);
+        respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
+
+        // Enviar respuesta al Query Control
+        if (enviar_respuesta_a_query_control(query->cliente_fd, &respuesta, estado->logger) == 0) {
+            // Log obligatorio - Mensaje de lectura enviado al Query Control
+            if (strcmp(tipo_mensaje, "RESULTADO") == 0) {
+                log_info(estado->logger, "## Se envía un mensaje de lectura de la Query %d en el Worker %s al Query Control", 
+                         query->id, conexion->worker_id);
+            }
+        } else {
+            log_error(estado->logger, "Error al enviar respuesta al Query Control para Query %d", query->id);
+        }
+
+        // Si el mensaje es END, finalizar la query
+        if (strcmp(mensaje->estado, "END") == 0) {
+            // Log obligatorio - Finalización de Query
+            log_info(estado->logger, "## Se terminó la Query %d en el Worker %s", 
+                     query->id, conexion->worker_id);
+            
+            // Cambiar estado de la query a EXIT
+            cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
+            
+            // Marcar query como finalizada y notificar al thread del Query Control
+            pthread_mutex_lock(&query->mutex_finalizacion);
+            query->finalizada = 1;
+            pthread_cond_signal(&query->cond_finalizacion);
+            pthread_mutex_unlock(&query->mutex_finalizacion);
+            
+            // Liberar el worker
+            pthread_mutex_lock(&estado->mutex_conexiones_worker);
+            conexion->query_asignada = NULL;
+            pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+            
+            query->worker_asignado = -1;
+        }
     }
 
     // Liberar memoria del mensaje
@@ -341,7 +408,11 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_master_estado* estad
     }
     pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
-    log_debug(estado->logger, "## Thread de conexión finalizado exitosamente (FD: %d)", conexion->cliente_fd);
-    free(conexion);
+    log_debug(estado->logger, "## Thread de Worker %s finalizado exitosamente (FD: %d)", 
+             conexion->worker_id, conexion->cliente_fd);
+    
+    // NO liberar conexion aquí porque podría estar siendo usada por otros threads
+    // La conexión se limpiará cuando se destruya el estado del Master
+    
     return 0; // Retorna éxito
 }

@@ -34,6 +34,9 @@ struct t_query {
     int worker_asignado;  // -1 si no tiene worker asignado
     int cliente_fd;       // File descriptor de la conexión del Query Control
     int pc;              // Program Counter - posición donde debe continuar la ejecución
+    pthread_mutex_t mutex_finalizacion; // Mutex para sincronización de finalización
+    pthread_cond_t cond_finalizacion;   // Variable de condición para notificar finalización
+    int finalizada;      // Flag para indicar si la query finalizó (1) o no (0)
 };
 
 /* ----------------------- Conexiones ---------------------------------- */
