@@ -51,17 +51,19 @@ int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instru
         char instruccion_limpia[512];
         strncpy(instruccion_limpia, instruccion_actual, sizeof(instruccion_limpia) - 1);
         instruccion_limpia[sizeof(instruccion_limpia) - 1] = '\0';
-        // Quitar salto de línea al final
+        
+        // Quitar salto de línea al final (puede ser \n o \r\n)
         size_t len = strlen(instruccion_limpia);
-        if (len > 0 && instruccion_limpia[len-1] == '\n') {
+        while (len > 0 && (instruccion_limpia[len-1] == '\n' || instruccion_limpia[len-1] == '\r')) {
             instruccion_limpia[len-1] = '\0';
+            len--;
         }
         
         log_info(estado->logger, "## Query %d: FETCH - Program Counter: %d - %s", 
                  query->pid, query->pc, instruccion_limpia);
         
-        // Ejecutar instrucción
-        if (ejecutar_instruccion(estado, instruccion_actual, query->pid) != 0) {
+        // Ejecutar instrucción LIMPIA (sin \r\n al final)
+        if (ejecutar_instruccion(estado, instruccion_limpia, query->pid) != 0) {
             log_error(estado->logger, "## Query %d: Error al ejecutar instrucción %d: %s", 
                      query->pid, query->pc, instruccion_limpia);
             return -1;
@@ -239,7 +241,7 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     
     // Escribir en memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
-    if (escribir_en_memoria(memoria, file_tag, direccion, contenido, strlen(contenido), estado->logger) != 0) {
+    if (escribir_en_memoria(memoria, file_tag, direccion, contenido, strlen(contenido), query_id, estado->logger) != 0) {
         log_error(estado->logger, "Error al escribir en memoria interna");
         return -1;
     }
@@ -277,7 +279,7 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     // Leer de memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
     char buffer[512];
-    if (leer_de_memoria(memoria, file_tag, direccion, buffer, tamanio, estado->logger) != 0) {
+    if (leer_de_memoria(memoria, file_tag, direccion, buffer, tamanio, query_id, estado->logger) != 0) {
         log_error(estado->logger, "Error al leer de memoria interna");
         return -1;
     }
