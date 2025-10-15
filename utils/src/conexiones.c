@@ -2,12 +2,15 @@
 #include "../include/error_codes.h"
 #include <netdb.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <stdint.h>
 #include <string.h>
 #include <unistd.h>
 #include <errno.h>
 #include <arpa/inet.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 
 int crear_servidor(int puerto, int backlog, t_log* logger) {
     // Crear socket
@@ -116,24 +119,24 @@ int conectar_a_servidor(char* ip, char* puerto, t_log* logger) {
     }
 
     freeaddrinfo(server_info);
+    
+    // Configurar timeout por defecto de 3 minutos para todas las conexiones
+    struct timeval timeout;
+    timeout.tv_sec = 180;  // 3 minutos
+    timeout.tv_usec = 0;
+    
+    if (setsockopt(cliente_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
+        log_warning(logger, "No se pudo configurar timeout por defecto para socket");
+    } else {
+        log_debug(logger, "Timeout configurado: 3 minutos");
+    }
+    
     log_debug(logger, "Conexión exitosa al servidor - IP: %s, Puerto: %s", ip, puerto);
     
     return cliente_fd;
 }
 
-ssize_t enviar_mensaje(const int socket_fd, const char* mensaje, t_log* logger) {
-    const ssize_t bytes_enviados = send(socket_fd, mensaje, strlen(mensaje), 0);
-    
-    if (bytes_enviados == -1) {
-        log_error(logger, "Error al enviar mensaje");
-        return -1;
-    }
-    
-    log_debug(logger, "Mensaje enviado (%zd bytes): %s", bytes_enviados, mensaje);
-    return bytes_enviados;
-}
-
-ssize_t enviar_mensaje_mejorado(const int socket_fd, const void* mensaje, size_t tamaño, t_log* logger) {
+ssize_t enviar_mensaje(const int socket_fd, const void* mensaje, size_t tamaño, t_log* logger) {
     const ssize_t bytes_enviados = send(socket_fd, mensaje, tamaño, 0);
 
     if (bytes_enviados == -1) {
@@ -149,38 +152,10 @@ ssize_t enviar_mensaje_mejorado(const int socket_fd, const void* mensaje, size_t
     return bytes_enviados;
 }
 
-ssize_t recibir_mensaje(const int socket_fd, char* buffer, const size_t tam_buffer, t_log* logger) {
-    const ssize_t bytes_recibidos = recv(socket_fd, buffer, tam_buffer - 1, 0);
-    
-    if (bytes_recibidos == -1) {
-        log_error(logger, "Error al recibir mensaje");
-        return -1;
-    }
-
-    if (bytes_recibidos == 0) {
-        log_debug(logger, "La conexión fue cerrada por el otro extremo");
-        return -2; // Indicar que la conexión se cerró
-    }
-
-    buffer[bytes_recibidos] = '\0';  // Null-terminate string
-    log_debug(logger, "Mensaje recibido (%zd bytes): %s", bytes_recibidos, buffer);
-    
-    return bytes_recibidos;
-}
-
-// TODO: Usar esta función en lugar de la anterior para poder manejar estructurar en lugar de chars (Me dio fiaca cambiarla en todos lados)
-int recibir_mensaje_mejorado(const int socket_fd, void* buffer, size_t tamaño, t_log* logger)
+int recibir_mensaje(const int socket_fd, void* buffer, size_t tamaño, t_log* logger)
 {
     log_debug(logger, "Intentando recibir mensaje de %zd bytes en socket FD %d", tamaño, socket_fd);
     
-    // Configurar timeout para recv() para evitar bloqueos indefinidos
-    struct timeval timeout;
-    timeout.tv_sec = 10;  // 10 segundos de timeout
-    timeout.tv_usec = 0;
-    
-    if (setsockopt(socket_fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)) < 0) {
-        log_warning(logger, "No se pudo configurar timeout para recv() en FD %d", socket_fd);
-    }
     
     const ssize_t bytes_recibidos = recv(socket_fd, buffer, tamaño, 0);
 
@@ -204,7 +179,23 @@ int recibir_mensaje_mejorado(const int socket_fd, void* buffer, size_t tamaño, 
     }
 
     log_debug(logger, "Mensaje recibido exitosamente (%zd bytes) en FD %d", bytes_recibidos, socket_fd);
-    return 0; // Éxito
+    return bytes_recibidos; // Retornar número de bytes recibidos
+}
+
+int enviar_tipo_cliente(const int socket_fd, t_tipo_cliente tipo, t_log* logger) {
+    const ssize_t bytes_enviados = send(socket_fd, &tipo, sizeof(t_tipo_cliente), 0);
+    if (bytes_enviados == -1) {
+        log_error(logger, "Error al enviar tipo de cliente");
+        return -1;
+    }
+
+    if (bytes_enviados != sizeof(t_tipo_cliente)) {
+        log_error(logger, "No se enviaron todos los bytes del tipo de cliente");
+        return -1;
+    }
+
+    log_debug(logger, "Tipo de cliente enviado exitosamente: %d", tipo);
+    return 0;
 }
 
 t_tipo_cliente identificar_cliente(const int socket_fd, t_log* logger) {
@@ -212,14 +203,15 @@ t_tipo_cliente identificar_cliente(const int socket_fd, t_log* logger) {
     const ssize_t bytes_recibidos = recv(socket_fd, &cliente, sizeof(t_tipo_cliente), 0);
     if (bytes_recibidos == -1) {
         log_error(logger, "Error al identificar cliente");
-        return -1;
+        return ERROR;
     }
 
     if (bytes_recibidos == 0) {
         log_debug(logger, "La conexión fue cerrada por el cliente");
-        return -2; // Indicar que la conexión se cerró
+        return DESCONEXION;
     }
 
+    log_debug(logger, "Cliente identificado con tipo: %d", cliente);
     return cliente;
 }
 
@@ -228,38 +220,6 @@ void cerrar_socket(int socket_fd, t_log* logger) {
         close(socket_fd);
         log_debug(logger, "Socket cerrado correctamente");
     }
-}
-
-ssize_t serializar_estructura(const void* estructura, char* buffer, size_t tam_estructura, size_t tam_buffer) {
-    if (estructura == NULL || buffer == NULL || tam_estructura == 0) {
-        return -1;
-    }
-
-    // Verificar que el buffer sea suficientemente grande
-    if (tam_buffer < tam_estructura) {
-        return -1;
-    }
-
-    // Serializar directamente la estructura (método simple - copia binaria)
-    memcpy(buffer, estructura, tam_estructura);
-    
-    return tam_estructura;
-}
-
-int deserializar_estructura(const char* buffer, size_t tam_datos, void* estructura, size_t tam_estructura) {
-    if (buffer == NULL || estructura == NULL || tam_estructura == 0) {
-        return -1;
-    }
-
-    // Verificar que el tamaño sea correcto
-    if (tam_datos != tam_estructura) {
-        return -1;
-    }
-
-    // Deserializar directamente la estructura
-    memcpy(estructura, buffer, tam_estructura);
-    
-    return 0;
 }
 
 ssize_t serializar_string(const char* cadena, char* buffer, size_t tam_buffer) {
@@ -312,4 +272,229 @@ ssize_t deserializar_string(const char* buffer, size_t tamaño, char* cadena, si
     cadena[longitud] = '\0';
     
     return sizeof(uint32_t) + longitud;
+}
+
+/* ----------------------- Implementación del Sistema de Buffers ---------------------------------- */
+
+t_buffer* buffer_create(uint32_t size) {
+    t_buffer* buffer = malloc(sizeof(t_buffer));
+    if (buffer == NULL) {
+        return NULL;
+    }
+    
+    buffer->stream = malloc(size);
+    if (buffer->stream == NULL) {
+        free(buffer);
+        return NULL;
+    }
+    
+    buffer->size = size;
+    buffer->offset = 0;
+    
+    return buffer;
+}
+
+void buffer_destroy(t_buffer* buffer) {
+    if (buffer == NULL) {
+        return;
+    }
+    
+    if (buffer->stream != NULL) {
+        free(buffer->stream);
+    }
+    
+    free(buffer);
+}
+
+int buffer_add(t_buffer* buffer, const void* data, uint32_t size) {
+    if (buffer == NULL || data == NULL || size == 0) {
+        return -1;
+    }
+    
+    // Verificar que tengamos espacio suficiente
+    if (buffer->offset + size > buffer->size) {
+        return -1;
+    }
+    
+    // Copiar datos al buffer y avanzar el offset
+    memcpy(buffer->stream + buffer->offset, data, size);
+    buffer->offset += size;
+    
+    return 0;
+}
+
+int buffer_read(t_buffer* buffer, void* data, uint32_t size) {
+    if (buffer == NULL || data == NULL || size == 0) {
+        return -1;
+    }
+    
+    // Verificar que tengamos suficientes datos para leer
+    if (buffer->offset + size > buffer->size) {
+        return -1;
+    }
+    
+    // Copiar datos del buffer y avanzar el offset
+    memcpy(data, buffer->stream + buffer->offset, size);
+    buffer->offset += size;
+    
+    return 0;
+}
+
+void buffer_reset(t_buffer* buffer) {
+    if (buffer != NULL) {
+        buffer->offset = 0;
+    }
+}
+
+/* ----------------------- Funciones helper para tipos específicos ---------------------------------- */
+
+int buffer_add_uint32(t_buffer* buffer, uint32_t data) {
+    return buffer_add(buffer, &data, sizeof(uint32_t));
+}
+
+uint32_t buffer_read_uint32(t_buffer* buffer) {
+    uint32_t data = 0;
+    buffer_read(buffer, &data, sizeof(uint32_t));
+    return data;
+}
+
+int buffer_add_uint8(t_buffer* buffer, uint8_t data) {
+    return buffer_add(buffer, &data, sizeof(uint8_t));
+}
+
+uint8_t buffer_read_uint8(t_buffer* buffer) {
+    uint8_t data = 0;
+    buffer_read(buffer, &data, sizeof(uint8_t));
+    return data;
+}
+
+int buffer_add_string(t_buffer* buffer, const char* string) {
+    if (buffer == NULL || string == NULL) {
+        return -1;
+    }
+    
+    uint32_t length = strlen(string);
+    
+    // Agregar longitud del string
+    if (buffer_add_uint32(buffer, length) != 0) {
+        return -1;
+    }
+    
+    // Agregar el string en sí (sin null terminator)
+    if (buffer_add(buffer, string, length) != 0) {
+        return -1;
+    }
+    
+    return 0;
+}
+
+char* buffer_read_string(t_buffer* buffer) {
+    if (buffer == NULL) {
+        return NULL;
+    }
+    
+    // Leer la longitud del string
+    uint32_t length = buffer_read_uint32(buffer);
+    if (length == 0) {
+        return NULL;
+    }
+    
+    // Verificar que haya suficientes datos
+    if (buffer->offset + length > buffer->size) {
+        return NULL;
+    }
+    
+    // Reservar memoria para el string (+ null terminator)
+    char* string = malloc(length + 1);
+    if (string == NULL) {
+        return NULL;
+    }
+    
+    // Leer el string
+    if (buffer_read(buffer, string, length) != 0) {
+        free(string);
+        return NULL;
+    }
+    
+    // Null-terminate
+    string[length] = '\0';
+    
+    return string;
+}
+
+int enviar_buffer(int socket_fd, t_buffer* buffer, t_log* logger) {
+    if (buffer == NULL || logger == NULL) {
+        return -1;
+    }
+    
+    // Enviar primero el tamaño del buffer
+    uint32_t size_red = htonl(buffer->offset);  // Usar offset como tamaño real de datos
+    ssize_t bytes_enviados = send(socket_fd, &size_red, sizeof(uint32_t), 0);
+    
+    if (bytes_enviados != sizeof(uint32_t)) {
+        log_error(logger, "Error al enviar tamaño del buffer");
+        return -1;
+    }
+    
+    // Enviar el contenido del buffer
+    bytes_enviados = send(socket_fd, buffer->stream, buffer->offset, 0);
+    
+    if (bytes_enviados != (ssize_t)buffer->offset) {
+        log_error(logger, "Error al enviar contenido del buffer");
+        return -1;
+    }
+    
+    log_debug(logger, "Buffer enviado exitosamente (%u bytes)", buffer->offset);
+    return 0;
+}
+
+t_buffer* recibir_buffer(int socket_fd, t_log* logger) {
+    if (logger == NULL) {
+        return NULL;
+    }
+    
+    // Recibir primero el tamaño del buffer
+    uint32_t size_red;
+    ssize_t bytes_recibidos = recv(socket_fd, &size_red, sizeof(uint32_t), MSG_WAITALL);
+    
+    if (bytes_recibidos != sizeof(uint32_t)) {
+        if (bytes_recibidos == 0) {
+            log_debug(logger, "Conexión cerrada por el otro extremo");
+        } else {
+            log_error(logger, "Error al recibir tamaño del buffer");
+        }
+        return NULL;
+    }
+    
+    uint32_t size = ntohl(size_red);
+    
+    // Verificar tamaño razonable (protección contra tamaños inválidos)
+    if (size == 0 || size > 1024 * 1024) { // Máximo 1MB
+        log_error(logger, "Tamaño de buffer inválido: %u bytes", size);
+        return NULL;
+    }
+    
+    // Crear buffer
+    t_buffer* buffer = buffer_create(size);
+    if (buffer == NULL) {
+        log_error(logger, "Error al crear buffer de %u bytes", size);
+        return NULL;
+    }
+    
+    // Recibir el contenido del buffer
+    bytes_recibidos = recv(socket_fd, buffer->stream, size, MSG_WAITALL);
+    
+    if (bytes_recibidos != (ssize_t)size) {
+        log_error(logger, "Error al recibir contenido del buffer (esperados: %u, recibidos: %zd)", 
+                  size, bytes_recibidos);
+        buffer_destroy(buffer);
+        return NULL;
+    }
+    
+    // Establecer offset a 0 para comenzar a leer
+    buffer->offset = 0;
+    buffer->size = size;
+    
+    log_debug(logger, "Buffer recibido exitosamente (%u bytes)", size);
+    return buffer;
 }

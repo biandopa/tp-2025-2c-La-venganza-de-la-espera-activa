@@ -88,32 +88,19 @@ void* manejar_conexion_cliente(void* arg) {
 
     int err = 0;
 
-    // Identificar tipo de cliente usando deserialización de string
-    char tipo_cliente_str[64];
-    const int err_tipo = recibir_tipo_cliente(cliente_fd, tipo_cliente_str, sizeof(tipo_cliente_str), estado->logger);
+    // Identificar tipo de cliente
+    const t_tipo_cliente tipo_cliente = identificar_cliente(cliente_fd, estado->logger);
 
-    if (err_tipo != 0) {
-        if (err_tipo == -2) {
-            log_debug(estado->logger, "Cliente cerró la conexión antes de identificarse (FD: %d)", cliente_fd);
-        } else {
-            log_error(estado->logger, "Error al identificar tipo de cliente (FD: %d)", cliente_fd);
-        }
+    if (tipo_cliente == ERROR) {
+        log_error(estado->logger, "Error al identificar tipo de cliente (FD: %d)", cliente_fd);
         cerrar_socket(cliente_fd, estado->logger);
-        return (void*)-1; // Retornar error
+        return (void*)-1;
     }
 
-    log_debug(estado->logger, "Tipo de cliente recibido: '%s' (FD: %d)", tipo_cliente_str, cliente_fd);
-
-    // Convertir string a enum para compatibilidad
-    t_tipo_cliente tipo_cliente;
-    if (strcmp(tipo_cliente_str, "NEW_QUERY_CONTROL") == 0) {
-        tipo_cliente = NEW_QUERY_CONTROL;
-    } else if (strcmp(tipo_cliente_str, "NEW_WORKER") == 0) {
-        tipo_cliente = NEW_WORKER;
-    } else {
-        log_error(estado->logger, "Tipo de cliente desconocido: '%s' (FD: %d)", tipo_cliente_str, cliente_fd);
+    if (tipo_cliente == DESCONEXION) {
+        log_warning(estado->logger, "Cliente cerró la conexión antes de identificarse (FD: %d)", cliente_fd);
         cerrar_socket(cliente_fd, estado->logger);
-        return (void*)-1; // Retornar error
+        return (void*)-1;
     }
 
     switch (tipo_cliente)
@@ -159,8 +146,6 @@ void* manejar_conexion_cliente(void* arg) {
         }
     case NEW_WORKER:
         {
-            // TODO: Revisar
-
             // Crear estructura de conexión
             t_conexion_worker* nueva_conexion = malloc(sizeof(t_conexion_worker));
             if (nueva_conexion == NULL) {
@@ -174,28 +159,41 @@ void* manejar_conexion_cliente(void* arg) {
             nueva_conexion->thread_id = pthread_self();
             nueva_conexion->query_asignada = NULL;
             nueva_conexion->activa = 1;
+            memset(nueva_conexion->worker_id, 0, sizeof(nueva_conexion->worker_id));
+
+            // Recibir el worker_id del worker
+            t_mensaje_worker_id worker_id_msg;
+            const int resultado = recibir_worker_id(cliente_fd, &worker_id_msg, estado->logger);
+            
+            if (resultado != 0) {
+                log_error(estado->logger, "Error al recibir worker_id del Worker (FD: %d)", cliente_fd);
+                cerrar_socket(cliente_fd, estado->logger);
+                free(nueva_conexion);
+                err = -1;
+                break;
+            }
+
+            // Almacenar el worker_id en la estructura de conexión
+            strncpy(nueva_conexion->worker_id, worker_id_msg.worker_id, sizeof(nueva_conexion->worker_id) - 1);
+            nueva_conexion->worker_id[sizeof(nueva_conexion->worker_id) - 1] = '\0';
 
             // Agregar conexión a la lista
             pthread_mutex_lock(&estado->mutex_conexiones_worker);
             list_add(estado->conexiones_activas_worker, nueva_conexion);
+            int cantidad_workers = list_size(estado->conexiones_activas_worker);
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
-            log_debug(estado->logger, "## Nueva conexión de Worker establecida (FD: %d) - TODO: Implementar", cliente_fd);
+            // Log obligatorio - Conexión de Worker
+            log_info(estado->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d", 
+                     nueva_conexion->worker_id, cantidad_workers);
 
-            recibir_mensaje_worker(nueva_conexion, estado);
-
-            // Marcar conexión como inactiva y remover de la lista
-            if (!nueva_conexion->activa) {
-                pthread_mutex_lock(&estado->mutex_conexiones_worker);
-                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
-                    if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
-                        list_remove(estado->conexiones_activas_worker, i);
-                        break;
-                    }
-                }
-                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
-                free(nueva_conexion);
-            }
+            // Nota: No llamar a recibir_mensaje_worker() aquí
+            // El Worker esperará pasivamente a recibir queries del Master
+            // El Master enviará queries cuando sea necesario, y el Worker responderá
+            // No necesitamos un thread bloqueado esperando mensajes del Worker
+            
+            // El thread termina aquí - la conexión permanece en la lista
+            // y será usada por el planificador cuando asigne queries
             break;
         }
     default:
@@ -247,10 +245,9 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     //Encolo la query en READY
     cola_push(nueva_query);
 
-    // Log obligatorio - Query en estado READY
-    log_info(estado->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - "
-             "Id asignado: %d. Nivel multiprocesamiento %d", mensaje->archivo_query, mensaje->prioridad,
-             nueva_query->id, list_size(estado->conexiones_activas_worker));
+    // Log obligatorio - Conexión de Query Control
+    log_info(estado->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d", 
+             mensaje->archivo_query, mensaje->prioridad, nueva_query->id, list_size(estado->conexiones_activas_worker));
 
     log_debug(estado->logger, "## Query ID %d en estado %s, esperando asignación de Worker",
               nueva_query->id, obtener_estado_query(nueva_query));
@@ -264,23 +261,17 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
         log_debug(estado->logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d",
                   nueva_query->id, worker_seleccionado);
 
-        // TODO: Eliminar esto, solo es un ejemplo de cómo enviar la query al worker
+        // TODO: Eliminar esto, solo es un ejemplo de cómo enviar resultado al Query Control
         const char* contenido_query = "SELECT * FROM tabla WHERE campo = 'valor';";
-        enviar_mensaje_a_worker(0, estado->logger, contenido_query, mensaje->archivo_query);
+        enviar_resultado_a_query_control(conexion->cliente_fd, estado->logger, contenido_query, mensaje->archivo_query);
 
         sleep(5); // Simular tiempo de ejecución
-        // Enviar respuesta inmediata de finalización
-        // TODO: eliminar
-        const char* mensaje_end = "END";
-        ssize_t bytes_enviados = enviar_mensaje(conexion->cliente_fd, mensaje_end, estado->logger);
-        
-        if (bytes_enviados > 0) {
-            log_debug(estado->logger, "## Mensaje de finalización enviado exitosamente al Query Control: %s", mensaje_end);
+        // Enviar respuesta inmediata de finalización usando el sistema de buffers
+        if (enviar_mensaje_a_query_control(estado, nueva_query, "END", "", "") == 0) {
+            log_debug(estado->logger, "## Mensaje de finalización enviado exitosamente al Query Control");
         } else {
             log_error(estado->logger, "## Error al enviar mensaje de finalización al Query Control");
         }
-
-        log_debug(estado->logger, "## Enviando al Query Control el mensaje de finalización: %s", mensaje_end);
 
         // Cambiar estado a EXIT
         cambiar_estado_query(nueva_query, ESTADO_EXIT, estado->logger);

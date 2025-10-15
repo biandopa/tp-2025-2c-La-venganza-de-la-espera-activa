@@ -4,6 +4,7 @@
 #include <string.h>
 #include "../../utils/include/conexiones.h"
 #include "../../utils/include/id_manager.h"
+#include "../include/serializacion.h"
 
 // Declaración extern del estado global del master
 extern t_master_estado* estado_global;
@@ -114,8 +115,43 @@ int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
         log_debug(logger, "## Query ID %d asignada correctamente al Worker %d",
             query->id, worker_id);
         
-        // TODO: Aquí se debería enviar al worker tanto la query como el PC
-        // para que sepa desde dónde continuar la ejecución
+        // Enviar al worker la información de la query a ejecutar (PC, query y filepath)
+        t_mensaje_a_worker mensaje_query = {0};
+
+        // Copiar worker_id
+        strncpy(mensaje_query.worker_id, worker->worker_id, sizeof(mensaje_query.worker_id) - 1);
+        mensaje_query.worker_id[sizeof(mensaje_query.worker_id) - 1] = '\0';
+        
+        // Asignar query_id y PC
+        mensaje_query.query_id = query->id;
+        mensaje_query.pc = query->pc;
+        
+        // Copiar path de la query
+        strncpy(mensaje_query.path_query, query->archivo_query, sizeof(mensaje_query.path_query) - 1);
+        mensaje_query.path_query[sizeof(mensaje_query.path_query) - 1] = '\0';
+        
+        // Enviar mensaje serializado al worker
+        const ssize_t bytes_enviados = enviar_query_a_worker(worker->cliente_fd, &mensaje_query, logger);
+        
+        if (bytes_enviados == -1) {
+            log_error(logger, "Error al enviar query al Worker %d (ID: %s)", 
+                     worker_id, worker->worker_id);
+            
+            // Revertir asignación en caso de error
+            pthread_mutex_lock(&estado_global->mutex_conexiones_worker);
+            worker->query_asignada = NULL;
+            query->worker_asignado = -1;
+            pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
+            
+            // Revertir estado de la query
+            cambiar_estado_query(query, ESTADO_READY, logger);
+            
+            return -1;
+        }
+        
+        // Log obligatorio - Envío de Query a Worker
+        log_info(logger, "## Se envía la Query %d (%d) al Worker %s", 
+                 query->id, query->prioridad, worker->worker_id);
     } else {
         // Revertir asignación en caso de error
         pthread_mutex_lock(&estado_global->mutex_conexiones_worker);
@@ -154,28 +190,45 @@ char* obtener_estado_query(const t_query* query) {
     return NULL;
 }*/
 
-int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* mensaje) {
-    if (estado == NULL || mensaje == NULL || query == NULL) {
+int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* tipo, const char* archivo, const char* contenido) {
+    if (estado == NULL || tipo == NULL || query == NULL) {
         return -1;
     }
 
-    const ssize_t bytes_enviados = enviar_mensaje(query->cliente_fd, mensaje, estado->logger);
-    if (bytes_enviados == -1) {
-        log_error(estado->logger, "Error al enviar mensaje al Query Control (Query ID: %d)", query->id);
+    // Crear estructura de respuesta usando el sistema de buffers
+    t_respuesta_master respuesta;
+    strncpy(respuesta.tipo, tipo, sizeof(respuesta.tipo) - 1);
+    respuesta.tipo[sizeof(respuesta.tipo) - 1] = '\0';
+    
+    strncpy(respuesta.archivo, archivo ? archivo : "", sizeof(respuesta.archivo) - 1);
+    respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+    
+    strncpy(respuesta.contenido, contenido ? contenido : "", sizeof(respuesta.contenido) - 1);
+    respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
+
+    // Enviar respuesta serializada
+    if (enviar_respuesta_a_query_control(query->cliente_fd, &respuesta, estado->logger) != 0) {
+        log_error(estado->logger, "Error al enviar respuesta al Query Control (Query ID: %d)", query->id);
         return -1;
     }
     
-    log_debug(estado->logger, "Mensaje enviado al Query Control (Query ID: %d): %s", query->id, mensaje);
+    log_debug(estado->logger, "Respuesta enviada al Query Control (Query ID: %d, tipo: %s)", query->id, tipo);
     return 0;
 }
 
-void enviar_mensaje_a_worker(const int cliente_fd, t_log* logger, const char* contenido_query, const char* archivo_query) {
-    char mensaje_envio[512];
-    snprintf(mensaje_envio, sizeof(mensaje_envio), "{\"archivo\":\"%s\", \"contenido\":\"%s\"}",
-             archivo_query, contenido_query);
-    enviar_mensaje(cliente_fd, mensaje_envio, logger);
+void enviar_resultado_a_query_control(int cliente_fd, t_log* logger, const char* contenido_query, const char* archivo_query) {
+    // Crear estructura de respuesta usando el sistema de buffers
+    t_respuesta_master respuesta;
+    strcpy(respuesta.tipo, "RESULTADO");
+    strncpy(respuesta.archivo, archivo_query, sizeof(respuesta.archivo) - 1);
+    respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+    strncpy(respuesta.contenido, contenido_query, sizeof(respuesta.contenido) - 1);
+    respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
 
-    log_debug(logger, "## Enviando al Query Control el archivo %s con contenido: %s",
+    // Enviar respuesta serializada
+    enviar_respuesta_a_query_control(cliente_fd, &respuesta, logger);
+
+    log_debug(logger, "## Resultado enviado al Query Control - archivo: %s, contenido: %s",
              archivo_query, contenido_query);
 }
 
