@@ -108,7 +108,7 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag) {
 }
 
 // TODO: Implementar escritura en memoria con sistema de paginación
-int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, const char* datos, const int tamanio, t_log* logger) {
+int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, const char* datos, const int tamanio, const int query_id, t_log* logger) {
     if (memoria == NULL || file_tag == NULL || datos == NULL || logger == NULL) {
         log_error(logger, "Parámetros inválidos para escribir_en_memoria");
         return -1;
@@ -120,17 +120,16 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
     // 3. Escribir datos en los marcos correspondientes
     // 4. Marcar páginas como modificadas
     
-    // Log obligatorio - Escritura Memoria (TODO: Agregar query_id como parámetro cuando se implemente completamente)
-    // TODO: Parsear file_tag para extraer File y Tag por separado
-    log_info(logger, "Query <QUERY_ID>: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", 
-             direccion, datos);
+    // Log obligatorio - Escritura Memoria
+    log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", 
+             query_id, direccion, datos);
     
     log_warning(logger, "STUB: escribir_en_memoria - Implementación pendiente para %s en dirección %d", file_tag, direccion);
     return 0; // Retornar OK temporalmente
 }
 
 // TODO: Implementar lectura de memoria con sistema de paginación
-int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, char* buffer, const int tamanio, t_log* logger) {
+int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, char* buffer, const int tamanio, const int query_id, t_log* logger) {
     if (memoria == NULL || file_tag == NULL || buffer == NULL || logger == NULL) {
         log_error(logger, "Parámetros inválidos para leer_de_memoria");
         return -1;
@@ -146,10 +145,9 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     // Temporalmente llenar buffer con datos de prueba
     snprintf(buffer, tamanio, "STUB_DATA");
     
-    // Log obligatorio - Lectura Memoria (TODO: Agregar query_id como parámetro cuando se implemente completamente)
-    // TODO: Parsear file_tag para extraer File y Tag por separado
-    log_info(logger, "Query <QUERY_ID>: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
-             direccion, tamanio, buffer);
+    // Log obligatorio - Lectura Memoria
+    log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
+             query_id, direccion, tamanio, buffer);
     
     return 0; // Retornar OK temporalmente
 }

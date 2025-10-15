@@ -20,12 +20,11 @@ int separar_tabla_y_tag(const char* tabla_version, char* tabla, size_t tabla_len
 t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_log* logger) {
     t_creacion_file mock;
     memset(&mock, 0, sizeof(t_creacion_file));
+    
     separar_tabla_y_tag(solicitud->tabla_version, mock.nombre_archivo, sizeof(mock.nombre_archivo), mock.tag_inicial, sizeof(mock.tag_inicial));
+    
     strcpy(mock.estado, "WORK_IN_PROGRESS");
     mock.bloques_asignados = 0;
-
-    // Log obligatorio - File Creado
-    log_info(logger, "##%d - File Creado %s:%s", solicitud->query_id, mock.nombre_archivo, mock.tag_inicial);
 
     return mock;
 }
@@ -47,9 +46,6 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_log* logger
         mock.exito = 1;
     }
 
-    // Log obligatorio - File Truncado
-    log_info(logger, "##%d - File Truncado %s:%s - Tamaño: %d", solicitud->query_id, mock.nombre_archivo, mock.tag, mock.nuevo_tamanio);
-
     return mock;
 }
 
@@ -58,13 +54,12 @@ t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_log* logger) {
     memset(&mock, 0, sizeof(t_tag_file));
     // Separar tabla y tag origen
     separar_tabla_y_tag(solicitud->tabla_version, mock.nombre_archivo, sizeof(mock.nombre_archivo), mock.tag_origen, sizeof(mock.tag_origen));
-    // Tag destino viene en solicitud->tag_destino
-    strncpy(mock.tag_destino, solicitud->tag_destino, sizeof(mock.tag_destino) - 1);
+    // Tag destino: parsear para extraer solo el tag (después del ':')
+    char tabla_destino_dummy[128];
+    separar_tabla_y_tag(solicitud->tag_destino, tabla_destino_dummy, sizeof(tabla_destino_dummy), mock.tag_destino, sizeof(mock.tag_destino));
     strcpy(mock.estado, "WORK_IN_PROGRESS");
     mock.exito = 1;
     
-    // Log obligatorio - Creación de Tag
-    log_info(logger, "##%d - Tag creado %s:%s", solicitud->query_id, mock.nombre_archivo, mock.tag_destino);
     return mock;
 }
 
@@ -76,8 +71,6 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_log* logger) {
     mock.bloques_deduplicados = 2; // Simulación
     mock.exito = 1;
     
-    // Log obligatorio - Commit de Tag
-    log_info(logger, "##%d - Commit de File:Tag %s:%s", solicitud->query_id, mock.nombre_archivo, mock.tag);
     return mock;
 }
 
@@ -88,8 +81,6 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_log* 
     mock.numero_bloque = solicitud->posicion;
     mock.exito = 1;
     
-    // Log obligatorio - Bloque Lógico Escrito
-    log_info(logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d", solicitud->query_id, mock.nombre_archivo, mock.tag, mock.numero_bloque);
     return mock;
 }
 
@@ -101,8 +92,6 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_log* logger
     strncpy(mock.contenido, "CONTENIDO_MOCK", sizeof(mock.contenido) - 1);
     mock.exito = 1;
     
-    // Log obligatorio - Bloque Lógico Leído
-    log_info(logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", solicitud->query_id, mock.nombre_archivo, mock.tag, mock.numero_bloque);
     return mock;
 }
 
@@ -112,7 +101,5 @@ t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_log* logg
     separar_tabla_y_tag(solicitud->tabla_version, mock.nombre_archivo, sizeof(mock.nombre_archivo), mock.tag, sizeof(mock.tag));
     mock.exito = 1;
     
-    // Log obligatorio - Eliminación de Tag
-    log_info(logger, "##%d - Tag Eliminado %s:%s", solicitud->query_id, mock.nombre_archivo, mock.tag);
     return mock;
 }

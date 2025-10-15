@@ -50,11 +50,12 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag);
  * @param direccion Dirección lógica de inicio donde escribir
  * @param datos Cadena de caracteres a escribir en memoria
  * @param tamanio Cantidad de bytes a escribir
+ * @param query_id ID de la query para logging
  * @param logger Logger para registrar operaciones y errores
  * @return 0 si la escritura fue exitosa, -1 en caso de error (file_tag no existe, 
  *         páginas no presentes, direcciones inválidas, etc.)
  */
-int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, const char* datos, int tamanio, t_log* logger);
+int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, const char* datos, int tamanio, int query_id, t_log* logger);
 
 /**
  * @brief Lee datos de la memoria interna utilizando el sistema de paginación
@@ -75,11 +76,12 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, int di
  * @param direccion Dirección lógica de inicio desde donde leer
  * @param buffer Buffer de destino donde se copiarán los datos leídos
  * @param tamanio Cantidad de bytes a leer
+ * @param query_id ID de la query para logging
  * @param logger Logger para registrar operaciones y errores
  * @return 0 si la lectura fue exitosa, -1 en caso de error (file_tag no existe,
  *         páginas no presentes, direcciones inválidas, buffer insuficiente, etc.)
  * @note El buffer debe tener capacidad suficiente para almacenar 'tamanio' bytes
  */
-int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, char* buffer, int tamanio, t_log* logger);
+int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, char* buffer, int tamanio, int query_id, t_log* logger);
 
 #endif /* MEMORIA_H_ */
