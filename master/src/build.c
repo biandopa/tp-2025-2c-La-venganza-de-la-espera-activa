@@ -217,16 +217,28 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
         cerrar_socket(conexion->cliente_fd, estado->logger);
         return (void*)-1; // Retorna error
     }
-
+    // Desconexion query control
     const int err = recibir_mensaje_de_query_control(conexion->cliente_fd, mensaje, estado->logger);
     if (err != 0) {
-        // Conexión cerrada por el cliente o error
-        if (err == -2) {
-            log_debug(estado->logger, "## Conexión de Query Control cerrada (FD: %d)", conexion->cliente_fd);
-        } else {
-            log_error(estado->logger, "Error al recibir mensaje de Query Control (FD: %d)", conexion->cliente_fd);
+        // Desconexión detectada
+        t_query* query = conexion->query_actual;
+        if (query) {
+            int query_id = query->id;
+            int prioridad = query->prioridad;
+            int cantidad_workers = list_size(estado->conexiones_activas_worker);
+            if (strcmp(query->estado, ESTADO_READY) == 0) {
+                cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
+            } else if (strcmp(query->estado, ESTADO_EXEC) == 0) {
+                // Notificar al worker para desalojar y luego pasar a EXIT
+                desalojar_worker(query->worker_asignado, "DESCONEXION"); 
+                cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
+            }
+            // Liberar memoria de la query finalizada
+            destruir_query(query);
+            log_info(estado->logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", query_id, prioridad, cantidad_workers);
         }
         free(mensaje);
+        cerrar_socket(conexion->cliente_fd, estado->logger);
         return (void*)-1; // Retorna error
     }
 

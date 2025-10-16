@@ -120,7 +120,7 @@ void* loop_planificacion(void* arg) {
                 int worker_a_desalojar = buscar_worker_menor_prioridad(query->prioridad);
                 if (worker_a_desalojar != -1) {
                     // Desalojar worker (el PC se almacena automáticamente en la query)
-                    if (desalojar_worker(worker_a_desalojar) == 0) {
+                    if (desalojar_worker(worker_a_desalojar, "PRIORIDAD") == 0) {
                         worker_libre = worker_a_desalojar;
                     } else {
                         // Error al desalojar, encolar y continuar
@@ -214,7 +214,7 @@ int buscar_worker_menor_prioridad(const int prioridad_query) {
 // Función para desalojar la query de un worker.
 // Solicita al worker el PC y lo almacena en la query desalojada.
 // Retorna 0 si fue exitoso, -1 en caso de error.
-int desalojar_worker(const int worker_id) {
+int desalojar_worker(const int worker_id, const char* motivo) {
     if (estado_global == NULL || worker_id < 0) {
         return -1;
     }
@@ -259,8 +259,8 @@ int desalojar_worker(const int worker_id) {
     pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
     
     // Log obligatorio - Desalojo de Query en Worker
-    log_info(estado_global->logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: PRIORIDAD", 
-             query_id_desalojada, prioridad_desalojada, worker_id_str);
+    log_info(estado_global->logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: %s", 
+             query_id_desalojada, prioridad_desalojada, worker_id_str, motivo);
     
     // Reencolar la query según el algoritmo
     if (strcmp(algoritmo, "PRIORIDADES") == 0) {
