@@ -73,7 +73,7 @@ int buscar_worker_menor_prioridad(int prioridad_query);
  * @return 0 si fue exitoso, -1 en caso de error
  * @note El PC de la query desalojada se almacena automáticamente en query->pc
  */
-int desalojar_worker(int worker_id);
+int desalojar_worker(int worker_id, const char* motivo);
 
 /**
  * @brief Reencola una query en la cola READY después de ser desalojada
