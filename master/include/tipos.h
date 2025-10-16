@@ -76,6 +76,7 @@ typedef struct {
     int query_id;
     int pc;
     char path_query[256];
+    int es_desalojo; // 1 si es desalojo, 0 si es asignación normal
 } t_mensaje_a_worker;
 
 // Estructura para enviar respuestas del Master al Query Control

@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <poll.h>
 #include "../include/estados.h"
 #include "../include/tipos.h"
 
@@ -235,14 +236,51 @@ int desalojar_worker(const int worker_id, const char* motivo) {
     
     t_query* query_desalojada = worker->query_asignada;
     
-    // TODO: Acá se va a hacer la comunicación con el worker
-    // para solicitar el desalojo y obtener el PC actual
-    // Por ahora retornamos un mock que simula que el worker devuelve un PC
-    int pc_actual_del_worker = query_desalojada->pc + 1; // 
+    // 1. Enviar mensaje de desalojo al Worker
+    t_mensaje_a_worker mensaje_desalojo;
+    strncpy(mensaje_desalojo.worker_id, worker->worker_id, sizeof(mensaje_desalojo.worker_id) - 1);
+    mensaje_desalojo.worker_id[sizeof(mensaje_desalojo.worker_id) - 1] = '\0';
+    mensaje_desalojo.query_id = query_desalojada->id;
+    mensaje_desalojo.pc = query_desalojada->pc;
+    strncpy(mensaje_desalojo.path_query, query_desalojada->archivo_query, sizeof(mensaje_desalojo.path_query) - 1);
+    mensaje_desalojo.path_query[sizeof(mensaje_desalojo.path_query) - 1] = '\0';
+    mensaje_desalojo.es_desalojo = 1;
+
+    int envio_ok = enviar_query_a_worker(worker->cliente_fd, &mensaje_desalojo, estado_global->logger);
+    if (envio_ok != 0) {
+        pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
+        log_error(estado_global->logger, "Error al enviar mensaje de desalojo al Worker %s", worker->worker_id);
+        return -1;
+    }
     
+    // 2. Esperar respuesta del Worker con timeout
+    t_mensaje_worker respuesta_worker;
+    int timeout_ms = 2000; // 2 segundos
+    struct pollfd pfd;
+    pfd.fd = worker->cliente_fd;
+    pfd.events = POLLIN;
+    int poll_result = poll(&pfd, 1, timeout_ms);
+    int pc_actual_del_worker = query_desalojada->pc; // valor por defecto si hay timeout
+    if (poll_result > 0 && (pfd.revents & POLLIN)) {
+        // Hay datos para leer
+        int recv_ok = recibir_mensaje_de_worker(worker->cliente_fd, &respuesta_worker, estado_global->logger);
+        if (recv_ok == 0) {
+            // El worker debe enviar el PC actual en respuesta_worker.resultado
+            pc_actual_del_worker = atoi(respuesta_worker.resultado);
+        } else {
+            log_error(estado_global->logger, "Error al recibir respuesta de desalojo del Worker %s", worker->worker_id);
+        }
+    } else if (poll_result == 0) {
+        // Timeout
+        log_error(estado_global->logger, "Timeout esperando respuesta de desalojo del Worker %s", worker->worker_id);
+    } else {
+        // Error en poll
+        log_error(estado_global->logger, "Error en poll esperando respuesta de desalojo del Worker %s", worker->worker_id);
+    }
+
     // Almacenar el PC en la query para poder reanudar posteriormente
     query_desalojada->pc = pc_actual_del_worker;
-    
+
     if ( motivo == "PRIORIDAD" ) {
         // Cambiar estado de la query a READY para que pueda ser reasignada
         cambiar_estado_query(query_desalojada, ESTADO_READY, estado_global->logger);
