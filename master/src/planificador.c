@@ -243,9 +243,11 @@ int desalojar_worker(const int worker_id, const char* motivo) {
     // Almacenar el PC en la query para poder reanudar posteriormente
     query_desalojada->pc = pc_actual_del_worker;
     
-    // Cambiar estado de la query a READY para que pueda ser reasignada
-    cambiar_estado_query(query_desalojada, ESTADO_READY, estado_global->logger);
-    
+    if ( motivo == "PRIORIDAD" ) {
+        // Cambiar estado de la query a READY para que pueda ser reasignada
+        cambiar_estado_query(query_desalojada, ESTADO_READY, estado_global->logger);
+    } 
+
     // Desasignar el worker de la query y viceversa
     int query_id_desalojada = query_desalojada->id;
     int prioridad_desalojada = query_desalojada->prioridad;
@@ -262,11 +264,13 @@ int desalojar_worker(const int worker_id, const char* motivo) {
     log_info(estado_global->logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: %s", 
              query_id_desalojada, prioridad_desalojada, worker_id_str, motivo);
     
+    if (motivo == "PRIORIDADES"){
     // Reencolar la query según el algoritmo
     if (strcmp(algoritmo, "PRIORIDADES") == 0) {
         encolar_prioridad(query_desalojada);
     } else {
         cola_push(query_desalojada);
+    }
     }
     
     log_debug(estado_global->logger, 
