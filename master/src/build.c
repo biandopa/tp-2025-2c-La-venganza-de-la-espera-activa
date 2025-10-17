@@ -4,9 +4,9 @@
 #include <string.h>
 #include <unistd.h>
 #include "../../utils/include/conexiones.h"
+#include "../include/estados.h"
 #include "../include/planificador.h"
 #include "../include/serializacion.h"
-#include "../include/estados.h"
 
 t_master_estado* inicializar_master_estado(const int server_fd, t_log* logger) {
     t_master_estado* estado = malloc(sizeof(t_master_estado));
@@ -194,16 +194,35 @@ void* manejar_conexion_cliente(void* arg) {
             pthread_attr_init(&attr_worker);
             pthread_attr_setdetachstate(&attr_worker, PTHREAD_CREATE_DETACHED);
 
+            // Crear argumentos para el thread
+            t_worker_thread_args* t_args = malloc(sizeof(t_worker_thread_args));
+            if (t_args == NULL)
+            {
+                // Error al asignar memoria
+                log_error(estado->logger, "Error al asignar memoria para argumentos del thread Worker");
+                pthread_mutex_lock(&estado->mutex_conexiones_worker);
+                list_remove(estado->conexiones_activas_worker, list_size(estado->conexiones_activas_worker) - 1);
+                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+                cerrar_socket(cliente_fd, estado->logger);
+                free(nueva_conexion);
+                err = -1;
+                break;
+            }
+
+            t_args->conexion = nueva_conexion;
+            t_args->estado = estado;
+
             const int resultado_thread = pthread_create(
                 &thread_worker, &attr_worker,
                 recibir_mensaje_worker,
-                nueva_conexion
+                t_args
                 );
 
             pthread_attr_destroy(&attr_worker);
             
             if (resultado_thread != 0) {
                 log_error(estado->logger, "Error al crear thread para Worker %s", nueva_conexion->worker_id);
+                free(t_args);
                 // Remover de la lista en caso de error
                 pthread_mutex_lock(&estado->mutex_conexiones_worker);
                 list_remove(estado->conexiones_activas_worker, list_size(estado->conexiones_activas_worker) - 1);
@@ -332,13 +351,6 @@ void* recibir_mensaje_worker(void* args) {
             break;
         }
 
-        // Buscar la query correspondiente al mensaje recibido
-        /*t_query* query = buscar_query_por_id(mensaje->id_query, estado);
-        if (query == NULL) {
-            log_error(estado->logger, "No se encontró la query con ID %d para el mensaje del Worker %s", 
-                     mensaje->id_query, conexion->worker_id);
-            continue;
-        }*/
         t_query* query = conexion->query_asignada;
         if (query == NULL || query->id != mensaje->id_query) {
             log_error(estado->logger, "No se encontró la query con ID %d para el mensaje del Worker %s",
