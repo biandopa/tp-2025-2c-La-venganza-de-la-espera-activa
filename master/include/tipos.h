@@ -96,6 +96,11 @@ struct t_thread_conexion_args {
     t_master_estado* estado;
 };
 
+typedef struct {
+    t_conexion_worker* conexion;
+    t_master_estado* estado;
+} t_worker_thread_args;
+
 // Estructura global para gestionar el estado del Master
 struct t_master_estado {
     int server_fd;

@@ -193,10 +193,13 @@ void* manejar_conexion_cliente(void* arg) {
             pthread_attr_t attr_worker;
             pthread_attr_init(&attr_worker);
             pthread_attr_setdetachstate(&attr_worker, PTHREAD_CREATE_DETACHED);
-            
-            int resultado_thread = pthread_create(&thread_worker, &attr_worker, 
-                                                   (void* (*)(void*))recibir_mensaje_worker, 
-                                                   nueva_conexion);
+
+            const int resultado_thread = pthread_create(
+                &thread_worker, &attr_worker,
+                recibir_mensaje_worker,
+                nueva_conexion
+                );
+
             pthread_attr_destroy(&attr_worker);
             
             if (resultado_thread != 0) {
@@ -269,10 +272,7 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     log_info(estado->logger, "## Se conecta un Query Control para ejecutar la Query %s con prioridad %d - Id asignado: %d. Nivel multiprocesamiento %d", 
              mensaje->archivo_query, mensaje->prioridad, nueva_query->id, list_size(estado->conexiones_activas_worker));
 
-    log_debug(estado->logger, "## Query ID %d en estado %s, esperando asignación de Worker",
-              nueva_query->id, obtener_estado_query(nueva_query));
-
-    // Liberar memoria del mensaje ya que no lo necesitamos más
+    // Liberar memoria del mensaje, ya que no lo necesitamos más
     free(mensaje);
 
     // Esperar a que la query finalice usando variable de condición
@@ -305,7 +305,12 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     return 0; // Retorna éxito
 }
 
-void* recibir_mensaje_worker(t_conexion_worker* conexion, t_master_estado* estado) {
+void* recibir_mensaje_worker(void* args) {
+    t_worker_thread_args* argumentos = args;
+    t_conexion_worker* conexion = argumentos->conexion;
+    t_master_estado* estado = argumentos->estado;
+    free(argumentos);
+
     t_mensaje_worker* mensaje = malloc(sizeof(t_mensaje_worker));
     if (mensaje == NULL) {
         log_error(estado->logger, "Error al asignar memoria para recibir el mensaje de Worker");
@@ -328,9 +333,15 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_master_estado* estad
         }
 
         // Buscar la query correspondiente al mensaje recibido
-        t_query* query = buscar_query_por_id(mensaje->id_query, estado);
+        /*t_query* query = buscar_query_por_id(mensaje->id_query, estado);
         if (query == NULL) {
             log_error(estado->logger, "No se encontró la query con ID %d para el mensaje del Worker %s", 
+                     mensaje->id_query, conexion->worker_id);
+            continue;
+        }*/
+        t_query* query = conexion->query_asignada;
+        if (query == NULL || query->id != mensaje->id_query) {
+            log_error(estado->logger, "No se encontró la query con ID %d para el mensaje del Worker %s",
                      mensaje->id_query, conexion->worker_id);
             continue;
         }
