@@ -20,6 +20,12 @@ int crear_servidor(int puerto, int backlog, t_log* logger) {
         return -1;
     }
 
+    // Configurar SO_REUSEADDR para permitir reutilización inmediata del puerto. Sino hay que esperar entre 1 a 2 minutos para poder volver a usar el puerto.
+    const int optval = 1;
+    if (setsockopt(server_fd, SOL_SOCKET, SO_REUSEADDR, &optval, sizeof(optval)) == -1) {
+        log_warning(logger, "No se pudo configurar SO_REUSEADDR (puerto %d)", puerto);
+    }
+
     // Configurar dirección del servidor
     struct sockaddr_in server_addr;
     server_addr.sin_family = AF_INET;
