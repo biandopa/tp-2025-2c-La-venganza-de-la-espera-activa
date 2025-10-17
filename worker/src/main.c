@@ -126,27 +126,25 @@ int main(const int argc, char* argv[]) {
 
         const int resultado_ejecucion = ejecutar_query(estado, query, instrucciones);
         
-        // Preparar mensaje de resultado para el Master
-        t_mensaje_resultado_worker msg_resultado = {
-            .query_id = mensaje_recibido.query_id,
-            .pc = query->pc
-        };
-
+        // Si hay error en la ejecución, enviar mensaje de error al Master
+        // (Los mensajes de éxito se envían durante la ejecución: READ y END)
         if (resultado_ejecucion != 0) {
             log_error(logger, "Error al ejecutar la query %d", mensaje_recibido.query_id);
+            
+            t_mensaje_resultado_worker msg_resultado = {
+                .query_id = mensaje_recibido.query_id,
+                .pc = query->pc
+            };
             strncpy(msg_resultado.estado, "ERROR", sizeof(msg_resultado.estado) - 1);
             snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
                     "Error en la ejecución de la query");
+            
+            // Enviar resultado de error al Master
+            if (enviar_resultado_a_master(estado->conexion_master, &msg_resultado, logger) != 0) {
+                log_error(logger, "Error al enviar resultado de error al Master para Query %d", mensaje_recibido.query_id);
+            }
         } else {
             log_debug(logger, "## Query %d finalizada exitosamente", mensaje_recibido.query_id);
-            strncpy(msg_resultado.estado, "OK", sizeof(msg_resultado.estado) - 1);
-            snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
-                    "Query ejecutada correctamente");
-        }
-
-        // Enviar resultado al Master
-        if (enviar_resultado_a_master(estado->conexion_master, &msg_resultado, logger) != 0) {
-            log_error(logger, "Error al enviar resultado de Query %d al Master", mensaje_recibido.query_id);
         }
 
         // Liberar instrucciones

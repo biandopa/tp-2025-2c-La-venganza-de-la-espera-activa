@@ -69,6 +69,7 @@ struct t_mensaje_a_master {
 // Estructura para recibir el mensaje de Worker
 struct t_mensaje_worker {
     int id_query;
+    int pc;              // Program Counter enviado por el Worker
     char estado[16];
     char resultado[256];
 };
