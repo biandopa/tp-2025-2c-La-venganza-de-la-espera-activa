@@ -57,6 +57,13 @@ struct t_conexion_worker {
     int activa;               // 1 si la conexión está activa, 0 si se cerró
 };
 
+// Estructura para pasar argumentos al thread monitor
+typedef struct {
+    t_conexion_query_control* conexion;
+    t_query* query;
+    t_master_estado* estado;
+} t_monitor_args;
+
 /* -------------------------- Mensajes ---------------------------------- */
 
 // Estructura para recibir el mensaje de Query Control

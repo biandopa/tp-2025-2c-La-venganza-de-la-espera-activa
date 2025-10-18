@@ -2,11 +2,34 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <signal.h>
 #include <commons/config.h>
 #include <commons/log.h>
 #include "../../utils/include/conexiones.h"
 #include "../include/serializacion.h"
 #include "../include/tipos.h"
+
+// Variables globales para el manejo de señales
+static int master_fd_global = -1;
+static volatile sig_atomic_t signal_recibida = 0;
+
+/**
+ * @brief Manejador de señales SIGINT y SIGTERM para cerrar limpiamente
+ * @param signal Número de señal recibida
+ */
+void manejar_signal_query_control(int signal) {
+    signal_recibida = 1;
+    
+    // Cerrar la conexión con el Master
+    // El Master detectará la desconexión y limpiará los recursos
+    if (master_fd_global != -1) {
+        // Cerrar el socket - el Master detectará la desconexión
+        close(master_fd_global);
+        master_fd_global = -1;
+    }
+    
+    exit(EXIT_SUCCESS);
+}
 
 // argc -> Argument Count
 // argv -> Argument Vector (Array de Strings)
@@ -44,6 +67,11 @@ int main(int argc, char* argv[]) {
     t_log* logger = log_create("query_control.log", "QUERY_CONTROL", 1,
         log_level_from_string(log_level));
 
+
+    // Configurar manejadores de señales
+    signal(SIGINT, manejar_signal_query_control);  // Ctrl+C
+    signal(SIGTERM, manejar_signal_query_control); // kill
+
     // Conectar a Master
     const int master_fd = conectar_a_servidor(ip_master, puerto_master, logger);
     if (master_fd == -1) {
@@ -51,6 +79,9 @@ int main(int argc, char* argv[]) {
         log_destroy(logger);
         return EXIT_FAILURE;
     }
+    
+    // Asignar master_fd global para el manejador de señales
+    master_fd_global = master_fd;
 
     // Log obligatorio
     log_info(logger, "## Conexión al Master exitosa. IP: %s, Puerto: %s", ip_master, puerto_master);
@@ -119,7 +150,8 @@ int main(int argc, char* argv[]) {
         log_info(logger, "Error al recibir respuestas del Master o conexión cerrada.");
     }
 
-
+    // Limpiar variables globales antes de cerrar
+    master_fd_global = -1;
 
     // Cerrar
     cerrar_socket(master_fd, logger);

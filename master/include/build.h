@@ -27,6 +27,14 @@ void destruir_master_estado(t_master_estado* estado);
 void* manejar_conexion_cliente(void* arg);
 
 /**
+ * @brief Thread que monitorea la conexión del Query Control para detectar desconexiones
+ * Esta implementación NO usa espera activa: select() se bloquea hasta que ocurra un evento
+ * @param arg Puntero a t_monitor_args con los datos necesarios
+ * @return void* (NULL siempre)
+ */
+void* monitor_query_control_connection(void* arg)
+
+/**
  * @brief Bucle principal para recibir y manejar mensajes de una conexión de Query Control
  * @param conexion Puntero a la estructura de conexión de Query Control
  * @param estado Puntero al estado global del Master

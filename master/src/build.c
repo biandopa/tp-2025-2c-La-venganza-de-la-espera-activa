@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <errno.h>
+#include <sys/socket.h>
+#include <sys/select.h>
 #include "../../utils/include/conexiones.h"
 #include "../include/estados.h"
 #include "../include/planificador.h"
@@ -252,6 +255,106 @@ void* manejar_conexion_cliente(void* arg) {
     return NULL;
 }
 
+void* monitor_query_control_connection(void* arg) {
+    t_monitor_args* args = (t_monitor_args*)arg;
+    t_conexion_query_control* conexion = args->conexion;
+    t_query* query = args->query;
+    t_master_estado* estado = args->estado;
+    
+    // Liberar argumentos ya que no los necesitaremos más
+    free(args);
+    
+    log_debug(estado->logger, "Thread monitor iniciado para Query Control (FD: %d)", conexion->cliente_fd);
+    
+    // Variables para select y recv
+    fd_set readfds;
+    char buffer[1];
+    
+    while (estado->running) {
+        // Verificar si la query ya finalizó antes de bloquear
+        pthread_mutex_lock(&query->mutex_finalizacion);
+        int finalizada = query->finalizada;
+        pthread_mutex_unlock(&query->mutex_finalizacion);
+        
+        if (finalizada) {
+            log_debug(estado->logger, "Query finalizada normalmente, terminando monitor (FD: %d)", conexion->cliente_fd);
+            break;
+        }
+        
+        // Configurar el conjunto de descriptores
+        FD_ZERO(&readfds);
+        FD_SET(conexion->cliente_fd, &readfds);
+        
+        // Select SIN timeout - se bloquea hasta que haya actividad en el socket
+        // Esto NO es espera activa: el thread se suspende completamente
+        int resultado = select(conexion->cliente_fd + 1, &readfds, NULL, NULL, NULL);
+        
+        if (resultado < 0) {
+            // Error en select (puede ser EINTR si se interrumpió por señal)
+            if (errno == EINTR) {
+                continue; // Señal recibida, reintentar
+            }
+            log_error(estado->logger, "Error en select() monitoreando Query Control (FD: %d): %s", 
+                     conexion->cliente_fd, strerror(errno));
+            break;
+        } else if (resultado > 0 && FD_ISSET(conexion->cliente_fd, &readfds)) {
+            // Hay actividad en el socket - verificar si se desconectó
+            // Usar recv con MSG_PEEK para no consumir datos (si los hay)
+            ssize_t bytes = recv(conexion->cliente_fd, buffer, 1, MSG_PEEK | MSG_DONTWAIT);
+            
+            if (bytes == 0) {
+                // Conexión cerrada por el cliente (Query Control desconectado)
+                log_warning(estado->logger, "## Query Control desconectado inesperadamente (FD: %d) - Query ID: %d", 
+                           conexion->cliente_fd, query->id);
+                
+                // Marcar query como finalizada para despertar el thread principal
+                pthread_mutex_lock(&query->mutex_finalizacion);
+                if (!query->finalizada) {
+                    query->finalizada = 1;
+                    
+                    // Guardar información antes de cambiar estado
+                    int query_id = query->id;
+                    int prioridad = query->prioridad;
+                    int cantidad_workers = list_size(estado->conexiones_activas_worker);
+                    
+                    // Cambiar estado de la query según corresponda
+                    if (strcmp(query->estado, ESTADO_READY) == 0) {
+                        cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
+                    } else if (strcmp(query->estado, ESTADO_EXEC) == 0) {
+                        // Si está en ejecución, desalojar el worker
+                        desalojar_worker(query->worker_asignado, "DESCONEXION");
+                        cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
+                    }
+                    
+                    // Log obligatorio
+                    log_info(estado->logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", 
+                            query_id, prioridad, cantidad_workers);
+                    
+                    // Despertar al thread que está esperando
+                    pthread_cond_signal(&query->cond_finalizacion);
+                }
+                pthread_mutex_unlock(&query->mutex_finalizacion);
+                break;
+            } else if (bytes < 0) {
+                // Error al leer
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    // No hay datos disponibles (falsa alarma), continuar
+                    continue;
+                } else {
+                    log_error(estado->logger, "Error al leer socket de Query Control (FD: %d): %s", 
+                             conexion->cliente_fd, strerror(errno));
+                    break;
+                }
+            }
+            // Si bytes > 0, hay datos inesperados - los ignoramos y continuamos
+            log_debug(estado->logger, "Datos inesperados en socket de Query Control (FD: %d)", conexion->cliente_fd);
+        }
+    }
+    
+    log_debug(estado->logger, "Thread monitor de Query Control finalizado (FD: %d)", conexion->cliente_fd);
+    return NULL;
+}
+
 void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master_estado* estado) {
     t_mensaje_a_master* mensaje = malloc(sizeof(t_mensaje_a_master));
     if (mensaje == NULL) {
@@ -305,6 +408,30 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
 
     // Liberar memoria del mensaje, ya que no lo necesitamos más
     free(mensaje);
+
+    // Crear thread monitor para detectar desconexiones del Query Control
+    pthread_t monitor_thread;
+    t_monitor_args* monitor_args = malloc(sizeof(t_monitor_args));
+    if (monitor_args != NULL) {
+        monitor_args->conexion = conexion;
+        monitor_args->query = nueva_query;
+        monitor_args->estado = estado;
+        
+        pthread_attr_t attr_monitor;
+        pthread_attr_init(&attr_monitor);
+        pthread_attr_setdetachstate(&attr_monitor, PTHREAD_CREATE_DETACHED);
+        
+        if (pthread_create(&monitor_thread, &attr_monitor, monitor_query_control_connection, monitor_args) != 0) {
+            log_error(estado->logger, "Error al crear thread monitor para Query Control (FD: %d)", conexion->cliente_fd);
+            free(monitor_args);
+        } else {
+            log_debug(estado->logger, "Thread monitor creado para Query Control (FD: %d)", conexion->cliente_fd);
+        }
+        
+        pthread_attr_destroy(&attr_monitor);
+    } else {
+        log_error(estado->logger, "Error al asignar memoria para argumentos del thread monitor");
+    }
 
     // Esperar a que la query finalice usando variable de condición
     pthread_mutex_lock(&nueva_query->mutex_finalizacion);
