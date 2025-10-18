@@ -1,26 +1,33 @@
 #include "../include/conexion_master.h"
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #include "../../utils/include/conexiones.h"
 #include "../include/serializacion.h"
 
-t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_master, const char* worker_id, t_log* logger) {
-    if (ip_master == NULL || puerto_master == NULL || worker_id == NULL || logger == NULL) {
+t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_master, const char* worker_id,
+                                     t_log* logger)
+{
+    if (ip_master == NULL || puerto_master == NULL || worker_id == NULL || logger == NULL)
+    {
         return NULL;
     }
 
     // Conectar al servidor Master
     const int master_fd = conectar_a_servidor((char*)ip_master, (char*)puerto_master, logger);
-    if (master_fd == -1) {
+    if (master_fd == -1)
+    {
         log_error(logger, "Error al conectar al Master - IP: %s, Puerto: %s", ip_master, puerto_master);
         return NULL;
     }
 
     // Crear estructura de conexión
     t_conexion_master* conexion = malloc(sizeof(t_conexion_master));
-    if (conexion == NULL) {
+    if (conexion == NULL)
+    {
         log_error(logger, "Error al asignar memoria para conexión con Master");
         cerrar_socket(master_fd, logger);
         return NULL;
@@ -32,7 +39,8 @@ t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_m
     conexion->activa = 1;
 
     // Enviar tipo de cliente para que Master lo identifique
-    if (enviar_tipo_cliente(master_fd, NEW_WORKER, logger) != 0) {
+    if (enviar_tipo_cliente(master_fd, NEW_WORKER, logger) != 0)
+    {
         log_error(logger, "Error al enviar tipo de cliente al Master");
         cerrar_socket(master_fd, logger);
         free(conexion);
@@ -46,7 +54,8 @@ t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_m
 
     // Serializar mensaje
     t_buffer* buffer = serializar_mensaje_worker_id(&worker_id_msg);
-    if (buffer == NULL) {
+    if (buffer == NULL)
+    {
         log_error(logger, "Error al serializar worker_id para Master");
         cerrar_socket(master_fd, logger);
         free(conexion);
@@ -54,7 +63,8 @@ t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_m
     }
 
     // Enviar buffer
-    if (enviar_buffer(master_fd, buffer, logger) != 0) {
+    if (enviar_buffer(master_fd, buffer, logger) != 0)
+    {
         log_error(logger, "Error al enviar ID del Worker al Master");
         buffer_destroy(buffer);
         cerrar_socket(master_fd, logger);
@@ -67,12 +77,15 @@ t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_m
     return conexion;
 }
 
-void cerrar_conexion_master(t_conexion_master* conexion, t_log* logger) {
-    if (conexion == NULL) {
+void cerrar_conexion_master(t_conexion_master* conexion, t_log* logger)
+{
+    if (conexion == NULL)
+    {
         return;
     }
 
-    if (conexion->activa) {
+    if (conexion->activa)
+    {
         cerrar_socket(conexion->master_fd, logger);
         conexion->activa = 0;
         log_debug(logger, "Conexión con Master cerrada para Worker %s", conexion->worker_id);
@@ -81,14 +94,17 @@ void cerrar_conexion_master(t_conexion_master* conexion, t_log* logger) {
     free(conexion);
 }
 
-int recibir_mensaje_de_master(const int socket_fd, t_mensaje_de_master* mensaje, t_log* logger) {
-    if (mensaje == NULL || logger == NULL) {
+int recibir_mensaje_de_master(const int socket_fd, t_mensaje_de_master* mensaje, t_log* logger)
+{
+    if (mensaje == NULL || logger == NULL)
+    {
         return -1;
     }
 
     // Recibir buffer
     t_buffer* buffer = recibir_buffer(socket_fd, logger);
-    if (buffer == NULL) {
+    if (buffer == NULL)
+    {
         return -1;
     }
 
@@ -96,7 +112,8 @@ int recibir_mensaje_de_master(const int socket_fd, t_mensaje_de_master* mensaje,
     t_mensaje_de_master* msg = deserializar_mensaje_de_master(buffer);
     buffer_destroy(buffer);
 
-    if (msg == NULL) {
+    if (msg == NULL)
+    {
         log_error(logger, "Error al deserializar mensaje de master");
         return -1;
     }
@@ -108,19 +125,23 @@ int recibir_mensaje_de_master(const int socket_fd, t_mensaje_de_master* mensaje,
     return 0;
 }
 
-int enviar_resultado_a_master(t_conexion_master* conexion, t_mensaje_resultado_worker* resultado, t_log* logger) {
-    if (conexion == NULL || resultado == NULL || logger == NULL) {
+int enviar_resultado_a_master(t_conexion_master* conexion, t_mensaje_resultado_worker* resultado, t_log* logger)
+{
+    if (conexion == NULL || resultado == NULL || logger == NULL)
+    {
         return -1;
     }
 
-    if (!conexion->activa) {
+    if (!conexion->activa)
+    {
         log_error(logger, "Conexión con Master no está activa");
         return -1;
     }
 
     // Serializar mensaje de resultado
     t_buffer* buffer = serializar_resultado_worker(resultado);
-    if (buffer == NULL) {
+    if (buffer == NULL)
+    {
         log_error(logger, "Error al serializar resultado para Master");
         return -1;
     }
@@ -128,12 +149,121 @@ int enviar_resultado_a_master(t_conexion_master* conexion, t_mensaje_resultado_w
     // Enviar buffer
     const int resultado_envio = enviar_buffer(conexion->master_fd, buffer, logger);
     buffer_destroy(buffer);
-    
-    if (resultado_envio != 0) {
+
+    if (resultado_envio != 0)
+    {
         log_error(logger, "Error al enviar resultado al Master");
         return -1;
     }
 
     log_debug(logger, "Resultado de Query %d enviado al Master - Estado: %s", resultado->query_id, resultado->estado);
     return 0;
+}
+
+// Thread que escucha mensajes de desalojo del Master durante la ejecución
+// Usa select() SIN timeout - se bloquea hasta que haya actividad en el socket
+// Esto NO es espera activa: el thread se suspende completamente
+void* listener_desalojos_master(void* arg)
+{
+    t_listener_args* args = arg;
+    t_conexion_master* conexion = args->conexion;
+    t_query_worker* query = args->query_actual;
+    t_log* logger = args->logger;
+
+    // Monitorear el socket del Master con select() sin timeout
+    fd_set readfds;
+    char buffer[1];
+
+    while (1)
+    {
+        // Configurar el conjunto de descriptores
+        FD_ZERO(&readfds);
+        FD_SET(conexion->master_fd, &readfds);
+
+        // Select SIN timeout - se bloquea hasta que haya actividad en el socket
+        // Esto NO es espera activa: el thread se suspende completamente
+        int resultado = select(conexion->master_fd + 1, &readfds, NULL, NULL, NULL);
+
+        if (resultado < 0)
+        {
+            // Error en select (puede ser EINTR si se interrumpió por señal)
+            if (errno == EINTR)
+            {
+                continue; // Señal recibida, reintentar
+            }
+            log_error(logger, "Error en select() del listener: %s", strerror(errno));
+            break;
+        }
+
+        if (resultado > 0 && FD_ISSET(conexion->master_fd, &readfds))
+        {
+            // Hay actividad en el socket - verificar qué es
+            // Usar recv con MSG_PEEK para no consumir datos si no es lo que esperamos
+            const ssize_t bytes = recv(conexion->master_fd, buffer, 1, MSG_PEEK | MSG_DONTWAIT);
+
+            if (bytes == 0)
+            {
+                // Conexión cerrada por el Master (desconexión)
+                log_warning(logger, "Master cerró la conexión durante ejecución de Query %d", query->pid);
+
+                // Marcar query como interrumpida
+                pthread_mutex_lock(&query->mutex_interrupcion);
+                query->interrumpida = 1;
+                pthread_mutex_unlock(&query->mutex_interrupcion);
+                break;
+            }
+
+            if (bytes < 0)
+            {
+                // Error al leer
+                if (errno != EAGAIN && errno != EWOULDBLOCK)
+                {
+                    log_error(logger, "Error al leer socket: %s", strerror(errno));
+                    break;
+                }
+
+                continue;
+            }
+
+            // Hay datos para leer - recibir el mensaje completo
+            t_mensaje_de_master mensaje;
+            if (recibir_mensaje_de_master(conexion->master_fd, &mensaje, logger) != 0)
+            {
+                log_error(logger, "Error al recibir mensaje del Master");
+                break;
+            }
+
+            // Verificar si es desalojo
+            if (mensaje.es_desalojo == 1)
+            {
+                log_info(logger, "## Query %d: Desalojada por pedido del Master", mensaje.query_id);
+
+                // Marcar query como interrumpida
+                pthread_mutex_lock(&query->mutex_interrupcion);
+                query->interrumpida = 1;
+                pthread_mutex_unlock(&query->mutex_interrupcion);
+
+                // Enviar respuesta inmediata con el PC actual
+                t_mensaje_resultado_worker respuesta_desalojo = {
+                    .query_id = query->pid,
+                    .pc = query->pc
+                };
+                strncpy(respuesta_desalojo.estado, "DESALOJADO", sizeof(respuesta_desalojo.estado) - 1);
+                snprintf(respuesta_desalojo.resultado, sizeof(respuesta_desalojo.resultado), "%d", query->pc);
+
+                if (enviar_resultado_a_master(conexion, &respuesta_desalojo, logger) != 0)
+                {
+                    log_error(logger, "Error al enviar respuesta de desalojo al Master");
+                }
+
+                break;
+            }
+            // Si no es desalojo, ignorar y continuar escuchando
+            log_debug(logger, "Mensaje no esperado en listener, ignorando");
+        }
+    }
+
+    log_debug(logger, "Thread listener finalizado para Query %d", query->pid);
+    free(args);
+    return NULL;
 }
