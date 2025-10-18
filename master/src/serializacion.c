@@ -272,10 +272,11 @@ t_buffer* serializar_resultado_worker(const t_mensaje_worker* mensaje) {
         return NULL;
     }
 
-    // Calcular tamaño: int + string1 + string2
+    // Calcular tamaño: int + int + string1 + string2
     uint32_t estado_len = strlen(mensaje->estado);
     uint32_t resultado_len = strlen(mensaje->resultado);
     uint32_t buffer_size = sizeof(uint32_t) +                      // id_query
+                           sizeof(uint32_t) +                      // pc
                            (sizeof(uint32_t) + estado_len) +       // estado
                            (sizeof(uint32_t) + resultado_len);     // resultado
 
@@ -287,6 +288,7 @@ t_buffer* serializar_resultado_worker(const t_mensaje_worker* mensaje) {
 
     // Serializar campo por campo
     if (buffer_add_uint32(buffer, (uint32_t)mensaje->id_query) != 0 ||
+        buffer_add_uint32(buffer, (uint32_t)mensaje->pc) != 0 ||
         buffer_add_string(buffer, mensaje->estado) != 0 ||
         buffer_add_string(buffer, mensaje->resultado) != 0) {
         buffer_destroy(buffer);
@@ -308,8 +310,9 @@ t_mensaje_worker* deserializar_resultado_worker(t_buffer* buffer) {
         return NULL;
     }
 
-    // Deserializar id_query
+    // Deserializar id_query y pc
     mensaje->id_query = (int)buffer_read_uint32(buffer);
+    mensaje->pc = (int)buffer_read_uint32(buffer);
 
     // Deserializar estado
     char* estado = buffer_read_string(buffer);

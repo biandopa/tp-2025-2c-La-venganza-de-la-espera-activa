@@ -34,6 +34,9 @@ struct t_query {
     int worker_asignado;  // -1 si no tiene worker asignado
     int cliente_fd;       // File descriptor de la conexión del Query Control
     int pc;              // Program Counter - posición donde debe continuar la ejecución
+    pthread_mutex_t mutex_finalizacion; // Mutex para sincronización de finalización
+    pthread_cond_t cond_finalizacion;   // Variable de condición para notificar finalización
+    int finalizada;      // Flag para indicar si la query finalizó (1) o no (0)
 };
 
 /* ----------------------- Conexiones ---------------------------------- */
@@ -66,6 +69,7 @@ struct t_mensaje_a_master {
 // Estructura para recibir el mensaje de Worker
 struct t_mensaje_worker {
     int id_query;
+    int pc;              // Program Counter enviado por el Worker
     char estado[16];
     char resultado[256];
 };
@@ -93,6 +97,11 @@ struct t_thread_conexion_args {
     int cliente_fd;
     t_master_estado* estado;
 };
+
+typedef struct {
+    t_conexion_worker* conexion;
+    t_master_estado* estado;
+} t_worker_thread_args;
 
 // Estructura global para gestionar el estado del Master
 struct t_master_estado {

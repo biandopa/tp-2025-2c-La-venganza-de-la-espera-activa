@@ -6,6 +6,7 @@
 #include <commons/log.h>
 #include "../include/memoria.h"
 #include "../include/operaciones.h"
+#include "../include/conexion_master.h"
 
 comando_t obtener_comando(const char* comando) {
     if (strcmp(comando, "CREATE") == 0) return CMD_CREATE;
@@ -284,14 +285,21 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
         return -1;
     }
 
-    // TODO: Enviar resultado al Master
-    // El enunciado especifica: "deberá enviar dicha información al módulo Master"
-    // Opciones:
-    //   1. Usar la conexión master para enviar un mensaje con el contenido leído
-    //   2. Agregar el contenido a una estructura de respuesta que se envía al finalizar la query
-    //
-    // Por ahora, el resultado se envía implícitamente en el mensaje de finalización al Master
-    // pero debería implementarse un mecanismo explícito para enviar resultados parciales
+    // Enviar resultado al Master
+    t_mensaje_resultado_worker resultado = {
+        .query_id = query_id,
+    };
+    strncpy(resultado.estado, "OK", sizeof(resultado.estado) - 1);
+    resultado.estado[sizeof(resultado.estado) - 1] = '\0';
+    
+    // Copiar el contenido leído al resultado, asegurando que no exceda el tamaño
+    snprintf(resultado.resultado, sizeof(resultado.resultado), "%.*s", tamanio, buffer);
+    
+    // Enviar el resultado al Master
+    if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0) {
+        log_error(estado->logger, "Error al enviar resultado de READ al Master");
+        return -1;
+    }
     
     log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> [%.*s]", 
              file_tag, direccion, tamanio, tamanio, buffer);
@@ -498,8 +506,19 @@ int ejecutar_end(t_worker_estado* estado, const char* instruccion, const int que
     //   2. Identificar todos los File:Tag únicos que tienen páginas modificadas
     //   3. Ejecutar FLUSH para cada uno de esos File:Tag
     
-    // La notificación al Master ya se maneja en main.c después de ejecutar todas las instrucciones
-    // enviando un mensaje de resultado con estado "OK"
+    // Enviar mensaje de finalización al Master con estado END
+    t_mensaje_resultado_worker resultado = {
+        .query_id = query_id,
+    };
+    strncpy(resultado.estado, "END", sizeof(resultado.estado) - 1);
+    resultado.estado[sizeof(resultado.estado) - 1] = '\0';
+    snprintf(resultado.resultado, sizeof(resultado.resultado), "Query finalizada exitosamente");
+    
+    // Enviar el resultado al Master
+    if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0) {
+        log_error(estado->logger, "Error al enviar mensaje END al Master");
+        return -1;
+    }
     
     log_debug(estado->logger, "END ejecutado: Query finalizada");
     return 0;
