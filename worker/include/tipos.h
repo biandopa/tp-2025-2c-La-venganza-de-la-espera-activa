@@ -79,6 +79,7 @@ typedef struct {
 typedef struct {
     int numero_pagina;    // número de página lógica (dentro del archivo)
     int bloque;           // número de marco (posición en memoria física)
+    bool modificada;      // true si la página fue modificada desde el último FLUSH
 } t_entrada_pagina;
 
 
@@ -89,6 +90,7 @@ typedef struct {
     t_conexion_master* conexion;
     t_query_worker* query_actual;
     t_log* logger;
+    t_worker_estado* estado;  // Estado del worker para ejecutar FLUSHs
 } t_listener_args;
 
 /* -------------------------- Estado Global del Worker ---------------------------- */
