@@ -1,8 +1,10 @@
-#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <sys/select.h>
+#include <sys/socket.h>
 #include <commons/config.h>
 #include <commons/log.h>
 #include "../include/build.h"

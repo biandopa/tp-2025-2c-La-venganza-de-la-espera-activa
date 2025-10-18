@@ -312,19 +312,18 @@ void* monitor_query_control_connection(void* arg) {
                 if (!query->finalizada) {
                     query->finalizada = 1;
                     
-                    // Guardar información antes de cambiar estado
+                    // Guardar información para logs
                     int query_id = query->id;
                     int prioridad = query->prioridad;
                     int cantidad_workers = list_size(estado->conexiones_activas_worker);
                     
-                    // Cambiar estado de la query según corresponda
-                    if (strcmp(query->estado, ESTADO_READY) == 0) {
-                        cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
-                    } else if (strcmp(query->estado, ESTADO_EXEC) == 0) {
-                        // Si está en ejecución, desalojar el worker
+                    // Si está en ejecución, desalojar el worker
+                    if (strcmp(query->estado, ESTADO_EXEC) == 0) {
                         desalojar_worker(query->worker_asignado, "DESCONEXION");
-                        cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
                     }
+                    
+                    // NO cambiar el estado aquí - el thread principal llamará a destruir_query
+                    // que liberará toda la memoria incluyendo el estado
                     
                     // Log obligatorio
                     log_info(estado->logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", 
