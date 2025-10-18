@@ -135,6 +135,9 @@ int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
         strncpy(mensaje_query.path_query, query->archivo_query, sizeof(mensaje_query.path_query) - 1);
         mensaje_query.path_query[sizeof(mensaje_query.path_query) - 1] = '\0';
         
+        // No es desalojo, es asignación normal
+        mensaje_query.es_desalojo = 0;
+        
         // Enviar mensaje serializado al worker
         const ssize_t bytes_enviados = enviar_query_a_worker(worker->cliente_fd, &mensaje_query, logger);
         

@@ -82,7 +82,15 @@ int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instru
             usleep(estado->retardo_memoria * 1000);
         }
         
-        // TODO: Verificar interrupciones después de cada instrucción
+        // Verificar si la query fue interrumpida (por desalojo o desconexión)
+        pthread_mutex_lock(&query->mutex_interrupcion);
+        int interrumpida = query->interrumpida;
+        pthread_mutex_unlock(&query->mutex_interrupcion);
+        
+        if (interrumpida) {
+            log_info(estado->logger, "## Query %d: Desalojada por pedido del Master", query->pid);
+            return -2; // Código especial para interrupción
+        }
     }
 
     log_debug(estado->logger, "## Query %d: Finalizada exitosamente", query->pid);

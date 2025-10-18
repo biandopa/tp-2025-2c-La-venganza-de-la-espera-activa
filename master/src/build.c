@@ -361,26 +361,11 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
         cerrar_socket(conexion->cliente_fd, estado->logger);
         return (void*)-1; // Retorna error
     }
-    // Desconexion query control
+    // Recibir mensaje inicial del query control
     const int err = recibir_mensaje_de_query_control(conexion->cliente_fd, mensaje, estado->logger);
     if (err != 0) {
-        // Desconexión detectada
-        t_query* query = conexion->query_actual;
-        if (query) {
-            int query_id = query->id;
-            int prioridad = query->prioridad;
-            int cantidad_workers = list_size(estado->conexiones_activas_worker);
-            if (strcmp(query->estado, ESTADO_READY) == 0) {
-                cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
-            } else if (strcmp(query->estado, ESTADO_EXEC) == 0) {
-                // Notificar al worker para desalojar y luego pasar a EXIT
-                desalojar_worker(query->worker_asignado, "DESCONEXION"); 
-                cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
-            }
-            // Liberar memoria de la query finalizada
-            destruir_query(query);
-            log_info(estado->logger, "## Se desconecta un Query Control. Se finaliza la Query %d con prioridad %d. Nivel multiprocesamiento %d", query_id, prioridad, cantidad_workers);
-        }
+        // Error o desconexión al recibir mensaje inicial
+        // El monitor thread ya está manejando la desconexión, solo cerramos aquí
         free(mensaje);
         cerrar_socket(conexion->cliente_fd, estado->logger);
         return (void*)-1; // Retorna error
@@ -446,18 +431,14 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     cerrar_socket(conexion->cliente_fd, estado->logger);
     destruir_query(conexion->query_actual);
 
-    // Remover conexión de la lista
-    pthread_mutex_lock(&estado->mutex_conexiones_query);
-    for (int i = 0; i < list_size(estado->conexiones_activas_query); i++) {
-        if (list_get(estado->conexiones_activas_query, i) == conexion) {
-            list_remove(estado->conexiones_activas_query, i);
-            break;
-        }
-    }
-    pthread_mutex_unlock(&estado->mutex_conexiones_query);
-
+    // Nullificar query_actual para evitar que destruir_master_estado intente liberarla
+    conexion->query_actual = NULL;
+    
+    // NO liberar ni remover la conexión aquí
+    // La función destruir_master_estado() se encargará de limpiar todas las conexiones
+    // cuando el Master termine. Solo aseguramos que query_actual sea NULL para evitar double free.
+    
     log_debug(estado->logger, "## Thread de Query Control finalizado exitosamente (FD: %d)", conexion->cliente_fd);
-    free(conexion);
     
     return 0; // Retorna éxito
 }
@@ -491,7 +472,8 @@ void* recibir_mensaje_worker(void* args) {
 
         t_query* query = conexion->query_asignada;
         if (query == NULL || query->id != mensaje->id_query) {
-            log_error(estado->logger, "No se encontró la query con ID %d para el mensaje del Worker %s",
+            // La query podría haber sido desalojada o finalizada antes de que llegara este mensaje
+            log_debug(estado->logger, "Query %d no encontrada o ya finalizada - Worker %s (probablemente desalojada por desconexión)",
                      mensaje->id_query, conexion->worker_id);
             continue;
         }
@@ -534,8 +516,8 @@ void* recibir_mensaje_worker(void* args) {
             log_info(estado->logger, "## Se terminó la Query %d en el Worker %s", 
                      query->id, conexion->worker_id);
             
-            // Cambiar estado de la query a EXIT
-            cambiar_estado_query(query, ESTADO_EXIT, estado->logger);
+            // NO cambiar el estado a EXIT aquí - el thread principal llamará a destruir_query
+            // que liberará toda la memoria incluyendo el estado
             
             // Marcar query como finalizada y notificar al thread del Query Control
             pthread_mutex_lock(&query->mutex_finalizacion);

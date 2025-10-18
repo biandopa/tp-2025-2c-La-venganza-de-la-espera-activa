@@ -1,10 +1,11 @@
 #include "../include/planificador.h"
+#include <poll.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <poll.h>
 #include "../include/estados.h"
+#include "../include/serializacion.h"
 #include "../include/tipos.h"
 
 cola_t cola_ready; // definición real
@@ -22,7 +23,7 @@ void cola_destroy() {
     while (cola_ready.head) {
         nodo_t* temp = cola_ready.head;
         cola_ready.head = cola_ready.head->next;
-        free(temp);
+        free(temp); // Solo libera el nodo, NO la query
     }
     cola_ready.tail = NULL;
     pthread_mutex_unlock(&cola_ready.lock);
@@ -281,7 +282,7 @@ int desalojar_worker(const int worker_id, const char* motivo) {
     // Almacenar el PC en la query para poder reanudar posteriormente
     query_desalojada->pc = pc_actual_del_worker;
 
-    if ( motivo == "PRIORIDAD" ) {
+    if (strcmp(motivo, "PRIORIDAD") == 0) {
         // Cambiar estado de la query a READY para que pueda ser reasignada
         cambiar_estado_query(query_desalojada, ESTADO_READY, estado_global->logger);
     } 
@@ -302,10 +303,10 @@ int desalojar_worker(const int worker_id, const char* motivo) {
     log_info(estado_global->logger, "## Se desaloja la Query %d (%d) del Worker %s - Motivo: %s", 
              query_id_desalojada, prioridad_desalojada, worker_id_str, motivo);
     
-    if (motivo == "PRIORIDADES"){
-    // Reencolar la query según el algoritmo
-    if (strcmp(algoritmo, "PRIORIDADES") == 0) {
-        encolar_prioridad(query_desalojada);
+    if (strcmp(motivo, "PRIORIDADES") == 0) {
+        // Reencolar la query según el algoritmo
+        if (strcmp(algoritmo, "PRIORIDADES") == 0) {
+            encolar_prioridad(query_desalojada);
     } else {
         cola_push(query_desalojada);
     }
