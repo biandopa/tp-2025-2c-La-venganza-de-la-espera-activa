@@ -236,8 +236,6 @@ void* listener_desalojos_master(void* arg)
             // Verificar si es desalojo
             if (mensaje.es_desalojo == 1)
             {
-                log_info(logger, "## Query %d: Desalojada por pedido del Master", mensaje.query_id);
-
                 // Marcar query como interrumpida
                 pthread_mutex_lock(&query->mutex_interrupcion);
                 query->interrumpida = 1;
