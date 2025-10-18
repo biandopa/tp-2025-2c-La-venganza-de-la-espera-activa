@@ -120,6 +120,23 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
     // 3. Escribir datos en los marcos correspondientes
     // 4. Marcar páginas como modificadas
     
+    // Buscar la tabla de páginas del file_tag
+    const t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
+    if (tabla != NULL) {
+        // Calcular qué páginas lógicas se están afectando
+        int pagina_inicio = direccion / memoria->tam_pagina;
+        int pagina_fin = (direccion + tamanio - 1) / memoria->tam_pagina;
+        
+        // Marcar todas las páginas afectadas como modificadas
+        for (int i = 0; i < list_size(tabla->paginas); i++) {
+            t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+            if (entrada != NULL && entrada->numero_pagina >= pagina_inicio && entrada->numero_pagina <= pagina_fin) {
+                entrada->modificada = true;
+                log_debug(logger, "Página %d de %s marcada como modificada", entrada->numero_pagina, file_tag);
+            }
+        }
+    }
+    
     // Log obligatorio - Escritura Memoria
     log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", 
              query_id, direccion, datos);

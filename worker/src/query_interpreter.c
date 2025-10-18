@@ -4,9 +4,10 @@
 #include <string.h>
 #include <unistd.h>
 #include <commons/log.h>
+#include <commons/collections/list.h>
+#include "../include/conexion_master.h"
 #include "../include/memoria.h"
 #include "../include/operaciones.h"
-#include "../include/conexion_master.h"
 
 comando_t obtener_comando(const char* comando) {
     if (strcmp(comando, "CREATE") == 0) return CMD_CREATE;
@@ -19,6 +20,71 @@ comando_t obtener_comando(const char* comando) {
     if (strcmp(comando, "DELETE") == 0) return CMD_DELETE;
     if (strcmp(comando, "END") == 0) return CMD_END;
     return CMD_UNKNOWN;
+}
+
+// Función auxiliar para verificar si una tabla tiene al menos una página modificada
+static bool tabla_tiene_paginas_modificadas(t_tabla_paginas* tabla) {
+    if (tabla == NULL || tabla->paginas == NULL) {
+        return false;
+    }
+    
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+        if (entrada != NULL && entrada->modificada) {
+            return true;
+        }
+    }
+    
+    return false;
+}
+
+int flush_todos_archivos_modificados(t_worker_estado* estado, const int query_id) {
+    if (estado == NULL || estado->memoria_interna == NULL) {
+        return -1;
+    }
+    
+    t_memoria_interna* memoria = estado->memoria_interna;
+    if (memoria->tabla_de_paginas == NULL) {
+        return 0; // No hay tablas de páginas, nada que hacer
+    }
+    
+    // Obtener todos los file_tags (keys del diccionario)
+    t_list* file_tags_list = dictionary_keys(memoria->tabla_de_paginas);
+    if (file_tags_list == NULL || list_is_empty(file_tags_list)) {
+        if (file_tags_list != NULL) {
+            list_destroy(file_tags_list);
+        }
+        return 0; // Diccionario vacío
+    }
+    
+    int errores = 0;
+    
+    // Iterar sobre cada file_tag
+    for (int i = 0; i < list_size(file_tags_list); i++) {
+        char* file_tag = list_get(file_tags_list, i);
+        t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+        
+        // Verificar si la tabla tiene páginas modificadas
+        if (tabla_tiene_paginas_modificadas(tabla)) {
+            log_debug(estado->logger, "## Query %d: Ejecutando FLUSH implícito para %s", 
+                     query_id, file_tag);
+            
+            // Construir instrucción FLUSH
+            char instruccion_flush[256];
+            snprintf(instruccion_flush, sizeof(instruccion_flush), "FLUSH %s", file_tag);
+            
+            // Ejecutar FLUSH (esto marcará todas las páginas como no modificadas)
+            if (ejecutar_flush(estado, instruccion_flush, query_id) != 0) {
+                log_error(estado->logger, "Error al ejecutar FLUSH implícito para %s", file_tag);
+                errores++;
+            }
+        }
+    }
+    
+    // Liberar la lista de keys
+    list_destroy(file_tags_list);
+    
+    return errores > 0 ? -1 : 0; // Retornar -1 si hubo errores, 0 si no hubo errores
 }
 
 int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instrucciones) {
@@ -463,6 +529,20 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_FLUSH, &params, estado->logger, "FLUSH");
     
+    // Limpiar los bits de modificada después de hacer FLUSH exitoso
+    if (resultado == 0 && estado->memoria_interna != NULL) {
+        t_tabla_paginas* tabla = dictionary_get(estado->memoria_interna->tabla_de_paginas, (char*)file_tag);
+        if (tabla != NULL && tabla->paginas != NULL) {
+            for (int i = 0; i < list_size(tabla->paginas); i++) {
+                t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+                if (entrada != NULL) {
+                    entrada->modificada = false;
+                }
+            }
+            log_debug(estado->logger, "Páginas de %s marcadas como no modificadas después de FLUSH", file_tag);
+        }
+    }
+    
     return resultado;
 }
 
@@ -506,13 +586,12 @@ int ejecutar_delete(t_worker_estado* estado, const char* instruccion, const int 
 }
 
 int ejecutar_end(t_worker_estado* estado, const char* instruccion, const int query_id) {
-    // TODO: Ejecutar FLUSH implícito para TODOS los archivos modificados
-    // El enunciado especifica: "Esta instrucción deberá ser ejecutada implícitamente...
-    // Previo a realizar el desalojo de la Query del Worker (para todos los File:Tag eventualmente modificados)"
-    // Implementación requerida:
-    //   1. Recorrer la tabla de páginas de memoria interna
-    //   2. Identificar todos los File:Tag únicos que tienen páginas modificadas
-    //   3. Ejecutar FLUSH para cada uno de esos File:Tag
+    // Ejecutar FLUSH implícito para TODOS los archivos modificados
+    log_debug(estado->logger, "## Query %d: Ejecutando FLUSH implícito antes de END", query_id);
+    if (flush_todos_archivos_modificados(estado, query_id) != 0) {
+        log_warning(estado->logger, "## Query %d: Errores al ejecutar FLUSH implícito durante END", query_id);
+        // No retornar error, continuar con END
+    }
     
     // Enviar mensaje de finalización al Master con estado END
     t_mensaje_resultado_worker resultado = {
