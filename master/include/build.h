@@ -32,7 +32,7 @@ void* manejar_conexion_cliente(void* arg);
  * @param arg Puntero a t_monitor_args con los datos necesarios
  * @return void* (NULL siempre)
  */
-void* monitor_query_control_connection(void* arg)
+void* monitor_query_control_connection(void* arg);
 
 /**
  * @brief Bucle principal para recibir y manejar mensajes de una conexión de Query Control
