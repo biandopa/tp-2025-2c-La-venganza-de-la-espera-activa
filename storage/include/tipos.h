@@ -1,6 +1,7 @@
 #ifndef LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_TIPOS_H
 #define LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_TIPOS_H
 
+#include <pthread.h>
 #include <commons/log.h>
 #include <commons/collections/list.h>
 #include <commons/bitarray.h>
@@ -88,7 +89,7 @@ struct t_filesystem {
     // Mutex para sincronización
     pthread_mutex_t mutex_bitmap;
     pthread_mutex_t mutex_hash_index;
-    pthread_mutex_t mutex_filesystem;
+    pthread_mutex_t mutex_file_system;
 };
 
 /* ----------------------- Conexiones ---------------------------------- */
@@ -121,6 +122,7 @@ struct t_storage_estado {
     t_list* conexiones_activas_worker; // Lista de t_conexion_worker*
     pthread_mutex_t mutex_conexiones_worker; // Mutex para proteger acceso a la lista de conexiones de Workers
     pthread_mutex_t mutex_logger;    // Mutex para proteger acceso al logger
+    pthread_mutex_t mutex_file_system; // Mutex para proteger operaciones del FileSystem
     t_log* logger;
     int running;              // Flag para controlar el bucle de aceptación de conexiones
     int worker_count;         // Contador de workers activos

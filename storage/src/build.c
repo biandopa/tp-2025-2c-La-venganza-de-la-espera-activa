@@ -26,7 +26,8 @@ t_storage_estado* inicializar_storage_estado(const int server_fd, t_log* logger,
 
     // Inicializar mutex
     if (pthread_mutex_init(&estado->mutex_conexiones_worker, NULL) != 0 ||
-        pthread_mutex_init(&estado->mutex_logger, NULL) != 0) {
+        pthread_mutex_init(&estado->mutex_logger, NULL) != 0 ||
+        pthread_mutex_init(&estado->mutex_file_system, NULL) != 0) {
         log_error(logger, "Error al inicializar mutex de conexiones");
         list_destroy(estado->conexiones_activas_worker);
         free(estado);
@@ -77,6 +78,7 @@ void destruir_storage_estado(t_storage_estado* estado) {
     // Destruir mutex
     pthread_mutex_destroy(&estado->mutex_conexiones_worker);
     pthread_mutex_destroy(&estado->mutex_logger);
+    pthread_mutex_destroy(&estado->mutex_file_system);
 
     free(estado);
 }
@@ -94,7 +96,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
     
     switch (solicitud->operacion) {
         case OP_CREATE: {
-            t_creacion_file file = crear_file(solicitud, estado->logger);
+            t_creacion_file file = crear_file(solicitud, estado);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - File Creado %s:%s", 
@@ -108,7 +110,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_TRUNCATE: {
-            t_truncado_file file = truncar_file(solicitud, estado->logger);
+            t_truncado_file file = truncar_file(solicitud, estado);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - File Truncado %s:%s - Tamaño: %d",
@@ -121,7 +123,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_WRITE: {
-            t_escritura_bloque file = escribir_bloque(solicitud, estado->logger);
+            t_escritura_bloque file = escribir_bloque(solicitud, estado);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d",
@@ -154,7 +156,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_READ: {
-            t_lectura_bloque file = leer_bloque(solicitud, estado->logger);
+            t_lectura_bloque file = leer_bloque(solicitud, estado);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d",

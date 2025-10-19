@@ -40,7 +40,7 @@ t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, 
     // Inicializar mutex
     if (pthread_mutex_init(&fs->mutex_bitmap, NULL) != 0 ||
         pthread_mutex_init(&fs->mutex_hash_index, NULL) != 0 ||
-        pthread_mutex_init(&fs->mutex_filesystem, NULL) != 0) {
+        pthread_mutex_init(&fs->mutex_file_system, NULL) != 0) {
         log_error(logger, "Error al inicializar mutex del filesystem");
         free(fs->mount_path);
         free(fs);
@@ -52,7 +52,7 @@ t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, 
         log_error(logger, "Error al crear directorio raíz: %s", mount_path);
         pthread_mutex_destroy(&fs->mutex_bitmap);
         pthread_mutex_destroy(&fs->mutex_hash_index);
-        pthread_mutex_destroy(&fs->mutex_filesystem);
+        pthread_mutex_destroy(&fs->mutex_file_system);
         free(fs->mount_path);
         free(fs);
         return NULL;
@@ -155,7 +155,7 @@ void destruir_filesystem(t_filesystem* fs, t_log* logger) {
     // Destruir mutex
     pthread_mutex_destroy(&fs->mutex_bitmap);
     pthread_mutex_destroy(&fs->mutex_hash_index);
-    pthread_mutex_destroy(&fs->mutex_filesystem);
+    pthread_mutex_destroy(&fs->mutex_file_system);
 
     free(fs);
     log_debug(logger, "File System destruido exitosamente");

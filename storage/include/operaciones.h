@@ -67,12 +67,12 @@ typedef struct {
 /**
  * Procesa la operación CREATE recibida desde un worker y devuelve un objeto mock.
  */
-t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_log* logger);
+t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estado* estado);
 
 /**
- * Procesa la operación TRUNCATE recibida desde un worker y devuelve un objeto mock.
+ * Procesa la operación TRUNCATE recibida desde un worker y devuelve el resultado.
  */
-t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_log* logger);
+t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_estado* estado);
 /**
  * Procesa la operación TAG recibida desde un worker y devuelve un objeto mock.
  */
@@ -83,13 +83,13 @@ t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_log* logger);
 t_commit_file commit_file(const t_solicitud_storage* solicitud, t_log* logger);
 
 /**
- * Procesa la operación WRITE recibida desde un worker y devuelve un objeto mock.
+ * Procesa la operación WRITE recibida desde un worker y realiza la escritura real.
  */
-t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_log* logger);
+t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_storage_estado* estado);
 /**
- * Procesa la operación READ recibida desde un worker y devuelve un objeto mock.
+ * Procesa la operación READ recibida desde un worker y devuelve el contenido real.
  */
-t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_log* logger);
+t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_estado* estado);
 /**
  * Procesa la operación DELETE recibida desde un worker y devuelve un objeto mock.
  */
