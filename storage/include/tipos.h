@@ -129,6 +129,8 @@ struct t_storage_estado {
 
     // File System
     t_filesystem* fs;         // Sistema de archivos del Storage
+    int retardo_operacion;    // Retardo en milisegundos para iniciar cada operación
+    int retardo_acceso_bloque; // Retardo en ms por cada acceso a bloque físico
 };
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_TIPOS_H

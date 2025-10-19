@@ -25,6 +25,9 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
     t_creacion_file resp;
     memset(&resp, 0, sizeof(t_creacion_file));
 
+    // Aplicar retardo al inicio de la operación
+    if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
+
     // Separar tabla:tag
     if (!separar_tabla_y_tag(solicitud->tabla_version, resp.nombre_archivo, sizeof(resp.nombre_archivo), resp.tag_inicial, sizeof(resp.tag_inicial))) {
         log_error(estado->logger, "Formato inválido para tabla_version: %s", solicitud->tabla_version);
@@ -69,6 +72,9 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     memset(&res, 0, sizeof(t_truncado_file));
     separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag, sizeof(res.tag));
     res.nuevo_tamanio = solicitud->longitud;
+
+    // Aplicar retardo al inicio de la operación
+    if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
 
     if (!estado || !estado->fs) {
         log_error(estado ? estado->logger : NULL, "Estado o FS nulo en truncar_file");
@@ -297,7 +303,8 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     if (referencias <= 1) {
         // TODO: Aplicar retardo acceso bloque si está configurado (usleep en microsegundos)
 
-        if (escribir_bloque_fisico(fs, phys, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0) {
+    if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
+    if (escribir_bloque_fisico(fs, phys, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0) {
             log_error(estado->logger, "##%d - WRITE error al escribir bloque físico %d para %s:%s", solicitud->query_id, phys, res.nombre_archivo, res.tag);
             pthread_mutex_unlock(&estado->mutex_file_system);
             destruir_metadatos_archivo(meta);
@@ -323,7 +330,8 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
         log_info(estado->logger, "##%d - Bloque Físico Reservado - Número de Bloque: %d", solicitud->query_id, nuevo);
 
         // Escribir contenido en nuevo bloque físico
-        if (escribir_bloque_fisico(fs, nuevo, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0) {
+    if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
+    if (escribir_bloque_fisico(fs, nuevo, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0) {
             log_error(estado->logger, "##%d - WRITE error al escribir nuevo bloque físico %d para %s:%s", solicitud->query_id, nuevo, res.nombre_archivo, res.tag);
             // rollback marca libre
             marcar_bloque_libre(fs, nuevo);
@@ -377,6 +385,9 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     memset(&res, 0, sizeof(t_lectura_bloque));
     separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag, sizeof(res.tag));
 
+    // Aplicar retardo al inicio de la operación
+    if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
+
     if (!estado || !estado->fs) {
         log_error(estado ? estado->logger : NULL, "READ: estado o fs nulo");
         res.exito = 0;
@@ -423,6 +434,7 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     // Leer bloque físico
     char buffer[512]; // tamaño mayor que el bloque_size esperado en configuraciones pequeñas
     memset(buffer, 0, sizeof(buffer));
+    if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
     int leidos = leer_bloque_fisico(fs, phys, buffer, block_size, estado->logger);
     if (leidos < 0) {
         pthread_mutex_unlock(&estado->mutex_file_system);
