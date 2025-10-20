@@ -258,7 +258,7 @@ int copiar_tag_completo(t_filesystem* fs, const char* file_name, const char* tag
  * @param logger Logger del sistema
  * @return 0 si es exitoso, -1 si hay error
  */
-int eliminar_directorio_recursivo(const char* path, t_log* logger);
+int eliminar_directorios(const char* path, t_log* logger);
 
 /**
  * @brief Cuenta cuántos tags tiene un file
