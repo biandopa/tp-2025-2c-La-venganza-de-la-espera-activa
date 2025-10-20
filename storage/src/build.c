@@ -94,7 +94,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
     
     switch (solicitud->operacion) {
         case OP_CREATE: {
-            t_creacion_file file = crear_file(solicitud, estado->logger);
+            t_creacion_file file = crear_file(solicitud, estado->fs, estado->logger);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - File Creado %s:%s", 
@@ -108,7 +108,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_TRUNCATE: {
-            t_truncado_file file = truncar_file(solicitud, estado->logger);
+            t_truncado_file file = truncar_file(solicitud, estado->fs, estado->logger);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - File Truncado %s:%s - Tamaño: %d",
@@ -121,7 +121,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_WRITE: {
-            t_escritura_bloque file = escribir_bloque(solicitud, estado->logger);
+            t_escritura_bloque file = escribir_bloque(solicitud, estado->fs, estado->logger);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d",
@@ -134,14 +134,31 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_FLUSH: {
-            // TODO: Implementar sincronización de bitmap
-            snprintf(respuesta, sizeof(respuesta), "FLUSH|exito:1");
-            log_debug(estado->logger, "Operación FLUSH (mock) para tabla: %s", solicitud->tabla_version);
+            // Sincronizar bitmap
+            int exito = 1;
+            if (sincronizar_bitmap(estado->fs) != 0) {
+                log_error(estado->logger, "Error al sincronizar bitmap");
+                exito = 0;
+            } else {
+                log_debug(estado->logger, "Bitmap sincronizado exitosamente");
+            }
+            
+            // Sincronizar hash index
+            if (sincronizar_hash_index(estado->fs) != 0) {
+                log_error(estado->logger, "Error al sincronizar hash index");
+                exito = 0;
+            } else {
+                log_debug(estado->logger, "Hash index sincronizado exitosamente");
+            }
+            
+            snprintf(respuesta, sizeof(respuesta), "FLUSH|exito:%d", exito);
+            log_debug(estado->logger, "Operación FLUSH completada para tabla: %s (exito: %d)", 
+                     solicitud->tabla_version, exito);
             break;
         }
 
         case OP_COMMIT: {
-            t_commit_file file = commit_file(solicitud, estado->logger);
+            t_commit_file file = commit_file(solicitud, estado->fs, estado->logger);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - Commit de File:Tag %s:%s",
@@ -154,7 +171,7 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_READ: {
-            t_lectura_bloque file = leer_bloque(solicitud, estado->logger);
+            t_lectura_bloque file = leer_bloque(solicitud, estado->fs, estado->logger);
             
             // Log obligatorio
             log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d",
@@ -167,11 +184,13 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_TAG: {
-            t_tag_file file = taggear_file(solicitud, estado->logger);
+            t_tag_file file = taggear_file(solicitud, estado->fs, estado->logger);
             
-            // Log obligatorio
-            log_info(estado->logger, "##%d - Tag creado %s:%s",
-                     solicitud->query_id, file.nombre_archivo, file.tag_destino);
+            // Log obligatorio (solo si fue exitoso)
+            if (file.exito) {
+                log_info(estado->logger, "##%d - Tag creado %s:%s",
+                         solicitud->query_id, file.nombre_archivo, file.tag_destino);
+            }
             
             snprintf(respuesta, sizeof(respuesta),
                 "TAGGED|archivo:%s|origen:%s|destino:%s|estado:%s|exito:%d",
@@ -180,11 +199,13 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         }
 
         case OP_DELETE: {
-            t_eliminacion_tag file = eliminar_tag(solicitud, estado->logger);
+            t_eliminacion_tag file = eliminar_tag(solicitud, estado->fs, estado->logger);
             
-            // Log obligatorio
-            log_info(estado->logger, "##%d - Tag Eliminado %s:%s",
-                     solicitud->query_id, file.nombre_archivo, file.tag);
+            // Log obligatorio (solo si fue exitoso)
+            if (file.exito) {
+                log_info(estado->logger, "##%d - Tag Eliminado %s:%s",
+                         solicitud->query_id, file.nombre_archivo, file.tag);
+            }
             
             snprintf(respuesta, sizeof(respuesta),
                 "DELETE|archivo:%s|tag:%s|exito:%d",
