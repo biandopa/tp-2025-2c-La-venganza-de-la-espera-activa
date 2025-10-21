@@ -302,17 +302,23 @@ int inicializar_hash_index(t_filesystem* fs, t_log* logger) {
     // Crear o cargar archivo hash index.
     // Usamos las funciones de commons config para manejar el archivo de tipo clave-valor.
     
+    // Verificar si el archivo existe
+    int archivo_existe = (access(fs->hash_index_path, F_OK) == 0);
+    
     // Crear el archivo vacío si no existe
-    if (access(fs->hash_index_path, F_OK) != 0) {
+    if (!archivo_existe) {
         FILE* file = fopen(fs->hash_index_path, "w");
         if (file == NULL) {
             log_error(logger, "Error al crear archivo hash index: %s", fs->hash_index_path);
             return -1;
         }
         fclose(file);
+        log_debug(logger, "Archivo hash_index creado (no existía previamente)");
+    } else {
+        log_debug(logger, "Archivo hash_index existente encontrado, cargando contenido previo");
     }
     
-    // Cargar el archivo de configuración
+    // Cargar el archivo de configuración (carga el contenido existente si lo hay)
     fs->hash_index = config_create(fs->hash_index_path);
     if (fs->hash_index == NULL) {
         log_error(logger, "Error al cargar hash index: %s", fs->hash_index_path);
@@ -758,6 +764,24 @@ int crear_archivo_inicial(t_filesystem* fs, t_log* logger) {
         destruir_metadatos_archivo(metadata);
         return -1;
     }
+    
+    // Calcular y registrar el hash del bloque 0 en el hash_index
+    char hash_bloque0[33]; // 32 caracteres hex + null terminator
+    if (calcular_hash_md5(contenido_ceros, fs->superblock->block_size, hash_bloque0) != 0) {
+        log_error(logger, "Error al calcular hash MD5 del bloque 0");
+        free(contenido_ceros);
+        destruir_metadatos_archivo(metadata);
+        return -1;
+    }
+    
+    if (asociar_hash_bloque(fs, hash_bloque0, 0) != 0) {
+        log_error(logger, "Error al asociar hash del bloque 0 al hash_index");
+        free(contenido_ceros);
+        destruir_metadatos_archivo(metadata);
+        return -1;
+    }
+    
+    log_debug(logger, "Hash del bloque 0 registrado en hash_index: %s", hash_bloque0);
     
     free(contenido_ceros);
     
