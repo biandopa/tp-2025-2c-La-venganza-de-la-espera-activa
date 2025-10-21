@@ -237,6 +237,10 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_files
     mock.numero_bloque = solicitud->posicion;
     mock.exito = 1;
     
+    // Log obligatorio - Bloque Lógico Escrito
+    log_info(logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d",
+             solicitud->query_id, mock.nombre_archivo, mock.tag, mock.numero_bloque);
+    
     return mock;
 }
 
@@ -247,6 +251,10 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_filesystem*
     mock.numero_bloque = solicitud->posicion;
     strncpy(mock.contenido, "CONTENIDO_MOCK", sizeof(mock.contenido) - 1);
     mock.exito = 1;
+    
+    // Log obligatorio - Bloque Lógico Leído
+    log_info(logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d",
+             solicitud->query_id, mock.nombre_archivo, mock.tag, mock.numero_bloque);
     
     return mock;
 }
