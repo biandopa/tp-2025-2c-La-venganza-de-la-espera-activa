@@ -1,16 +1,15 @@
 #include "../include/operaciones.h"
-#include "../include/filesystem.h"
-#include <string.h>
+#include <errno.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <commons/log.h>
 #include "../include/filesystem.h"
-#include <unistd.h>
-#include <errno.h>
 
 
 // Auxiliar: separa tabla y tag de un string tipo "TABLA:TAG". Devuelve 1 si ok, 0 si no hay ':'
-int separar_tabla_y_tag(const char* tabla_version, char* tabla, size_t tabla_len, char* tag, size_t tag_len) {
+int separar_tabla_y_tag(const char* tabla_version, char* tabla, size_t tabla_len, char* tag, size_t tag_len)
+{
     if (!tabla_version) return 0;
     const char* sep = strchr(tabla_version, ':');
     if (!sep) return 0;
@@ -23,7 +22,8 @@ int separar_tabla_y_tag(const char* tabla_version, char* tabla, size_t tabla_len
     return 1;
 }
 
-t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estado* estado) {
+t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estado* estado)
+{
     t_creacion_file resp;
     memset(&resp, 0, sizeof(t_creacion_file));
 
@@ -31,7 +31,9 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
     if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
 
     // Separar tabla:tag
-    if (!separar_tabla_y_tag(solicitud->tabla_version, resp.nombre_archivo, sizeof(resp.nombre_archivo), resp.tag_inicial, sizeof(resp.tag_inicial))) {
+    if (!separar_tabla_y_tag(solicitud->tabla_version, resp.nombre_archivo, sizeof(resp.nombre_archivo),
+                             resp.tag_inicial, sizeof(resp.tag_inicial)))
+    {
         log_error(estado->logger, "Formato inválido para tabla_version: %s", solicitud->tabla_version);
         strcpy(resp.estado, "ERROR");
         resp.bloques_asignados = -1;
@@ -40,10 +42,12 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
 
     // Verificar si el archivo ya existe (cargar metadatos)
     pthread_mutex_lock(&estado->mutex_file_system); // proteger acceso al FS
-    t_file_metadata* existing = cargar_metadatos_archivo(estado->fs, resp.nombre_archivo, resp.tag_inicial, estado->logger);
+    t_file_metadata* existing = cargar_metadatos_archivo(estado->fs, resp.nombre_archivo, resp.tag_inicial,
+                                                         estado->logger);
     pthread_mutex_unlock(&estado->mutex_file_system);
 
-    if (existing != NULL) {
+    if (existing != NULL)
+    {
         // File preexistente
         log_warning(estado->logger, "Intento de crear File preexistente: %s:%s", resp.nombre_archivo, resp.tag_inicial);
         strcpy(resp.estado, "ALREADY_EXISTS");
@@ -57,7 +61,8 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
     int rc = crear_archivo_fs(estado->fs, resp.nombre_archivo, resp.tag_inicial, estado->logger);
     pthread_mutex_unlock(&estado->mutex_file_system);
 
-    if (rc != 0) {
+    if (rc != 0)
+    {
         log_error(estado->logger, "Error al crear archivo en FS: %s:%s", resp.nombre_archivo, resp.tag_inicial);
         strcpy(resp.estado, "ERROR");
         resp.bloques_asignados = -1;
@@ -69,16 +74,19 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
     return resp;
 }
 
-t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_estado* estado) {
+t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_estado* estado)
+{
     t_truncado_file res;
     memset(&res, 0, sizeof(t_truncado_file));
-    separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag, sizeof(res.tag));
+    separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag,
+                        sizeof(res.tag));
     res.nuevo_tamanio = solicitud->longitud;
 
     // Aplicar retardo al inicio de la operación
     if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
 
-    if (!estado || !estado->fs) {
+    if (!estado || !estado->fs)
+    {
         log_error(estado ? estado->logger : NULL, "Estado o FS nulo en truncar_file");
         res.exito = 0;
         return res;
@@ -90,17 +98,21 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     // Cargar metadatos existentes
     pthread_mutex_lock(&estado->mutex_file_system);
     t_file_metadata* meta = cargar_metadatos_archivo(fs, res.nombre_archivo, res.tag, estado->logger);
-    if (meta == NULL) {
+    if (meta == NULL)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - TRUNCATE error: archivo no existe %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - TRUNCATE error: archivo no existe %s:%s", solicitud->query_id,
+                  res.nombre_archivo, res.tag);
         res.exito = 0;
         return res;
     }
 
     // Validar estado (no permitir escritura si está COMMITED)
-    if (meta->estado == ESTADO_COMMITED) {
+    if (meta->estado == ESTADO_COMMITED)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_warning(estado->logger, "##%d - TRUNCATE rechazado: %s:%s en ESTADO COMMITED", solicitud->query_id, res.nombre_archivo, res.tag);
+        log_warning(estado->logger, "##%d - TRUNCATE rechazado: %s:%s en ESTADO COMMITED", solicitud->query_id,
+                    res.nombre_archivo, res.tag);
         res.exito = 0;
         return res;
     }
@@ -114,17 +126,23 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     res.bloques_liberados = 0;
 
     // Aumentar tamaño
-    if (bloques_nuevos > bloques_viejos) {
+    if (bloques_nuevos > bloques_viejos)
+    {
         int faltan = bloques_nuevos - bloques_viejos;
-        for (int i = 0; i < faltan; i++) {
+        for (int i = 0; i < faltan; i++)
+        {
             int libre = encontrar_bloque_libre(fs);
-            if (libre < 0) {
-                log_error(estado->logger, "##%d - TRUNCATE error: no hay bloques libres al solicitar %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+            if (libre < 0)
+            {
+                log_error(estado->logger, "##%d - TRUNCATE error: no hay bloques libres al solicitar %s:%s",
+                          solicitud->query_id, res.nombre_archivo, res.tag);
                 // rollback: liberar los bloques que pudimos asignar
-                for (int j = 0; j < res.bloques_asignados; j++) {
+                for (int j = 0; j < res.bloques_asignados; j++)
+                {
                     int ultimo = *((int*)list_get(meta->blocks, bloques_viejos + j));
                     marcar_bloque_libre(fs, ultimo);
-                    log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d", solicitud->query_id, ultimo);
+                    log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d",
+                             solicitud->query_id, ultimo);
                 }
                 destruir_metadatos_archivo(meta);
                 pthread_mutex_unlock(&estado->mutex_file_system);
@@ -134,7 +152,8 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
 
             // Marcar ocupado y agregar a metadata
             marcar_bloque_ocupado(fs, libre);
-            log_info(estado->logger, "##%d - Bloque Físico Reservado - Número de Bloque: %d", solicitud->query_id, libre);
+            log_info(estado->logger, "##%d - Bloque Físico Reservado - Número de Bloque: %d", solicitud->query_id,
+                     libre);
 
             // Agregar al final de la lista de bloques físicos
             int* pblock = malloc(sizeof(int));
@@ -143,20 +162,27 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
             res.bloques_asignados++;
 
             // Crear hard link lógico
-            if (crear_hard_links_logicos(fs, meta, estado->logger) != 0) {
-                log_error(estado->logger, "##%d - Error creando hard links para %s:%s tras reservar bloque %d", solicitud->query_id, res.nombre_archivo, res.tag, libre);
-            } else {
+            if (crear_hard_links_logicos(fs, meta, estado->logger) != 0)
+            {
+                log_error(estado->logger, "##%d - Error creando hard links para %s:%s tras reservar bloque %d",
+                          solicitud->query_id, res.nombre_archivo, res.tag, libre);
+            }
+            else
+            {
                 int logical_index = list_size(meta->blocks) - 1;
-                log_info(estado->logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d", solicitud->query_id, res.nombre_archivo, res.tag, logical_index, libre);
+                log_info(estado->logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
+                         solicitud->query_id, res.nombre_archivo, res.tag, logical_index, libre);
             }
         }
         meta->tamaño = res.nuevo_tamanio;
     }
 
     // Reducir tamaño
-    else if (bloques_nuevos < bloques_viejos) {
+    else if (bloques_nuevos < bloques_viejos)
+    {
         int sobran = bloques_viejos - bloques_nuevos;
-        for (int i = 0; i < sobran; i++) {
+        for (int i = 0; i < sobran; i++)
+        {
             int ultimo_indice = list_size(meta->blocks) - 1;
             if (ultimo_indice < 0) break;
             int* pphys = list_get(meta->blocks, ultimo_indice);
@@ -165,21 +191,25 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
             // Contar referencias: buscar en todos los archivos si este bloque físico está referenciado
             int referencias = 0;
 
-            for (int k = 0; k < list_size(meta->blocks); k++) {
+            for (int k = 0; k < list_size(meta->blocks); k++)
+            {
                 int* b = list_get(meta->blocks, k);
                 if (*b == phys) referencias++;
             }
 
             // Si solo aparece una vez en esta metadata, liberarlo
-            if (referencias <= 1) {
+            if (referencias <= 1)
+            {
                 marcar_bloque_libre(fs, phys);
-                log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d", solicitud->query_id, phys);
+                log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d", solicitud->query_id,
+                         phys);
             }
 
             // Eliminar hard link lógico correspondiente: recrear hard links sin el último
             list_remove_and_destroy_element(meta->blocks, ultimo_indice, free);
             res.bloques_liberados++;
-            log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d", solicitud->query_id, res.nombre_archivo, res.tag, ultimo_indice, phys);
+            log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
+                     solicitud->query_id, res.nombre_archivo, res.tag, ultimo_indice, phys);
         }
         meta->tamaño = res.nuevo_tamanio;
     }
@@ -187,8 +217,10 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     // Igual tamaño: nada que hacer
 
     // Guardar metadata actualizada
-    if (guardar_metadatos_archivo(fs, meta, estado->logger) != 0) {
-        log_error(estado->logger, "##%d - Error guardando metadatos tras TRUNCATE para %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+    if (guardar_metadatos_archivo(fs, meta, estado->logger) != 0)
+    {
+        log_error(estado->logger, "##%d - Error guardando metadatos tras TRUNCATE para %s:%s", solicitud->query_id,
+                  res.nombre_archivo, res.tag);
         destruir_metadatos_archivo(meta);
         pthread_mutex_unlock(&estado->mutex_file_system);
         res.exito = 0;
@@ -196,8 +228,10 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     }
 
     // Asegurar hard links lógicos correctos para el nuevo conjunto
-    if (crear_hard_links_logicos(fs, meta, estado->logger) != 0) {
-        log_error(estado->logger, "##%d - Error recreando hard links lógicos tras TRUNCATE %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+    if (crear_hard_links_logicos(fs, meta, estado->logger) != 0)
+    {
+        log_error(estado->logger, "##%d - Error recreando hard links lógicos tras TRUNCATE %s:%s", solicitud->query_id,
+                  res.nombre_archivo, res.tag);
     }
 
     destruir_metadatos_archivo(meta);
@@ -207,35 +241,51 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     return res;
 }
 
-t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_filesystem* fs, t_log* logger) {
-    t_tag_file result;
-    memset(&result, 0, sizeof(t_tag_file));
+t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_storage_estado* estado)
+{
+    if (!estado || !estado->fs)
+    {
+        log_error(estado ? estado->logger : NULL, "Estado o FS nulo en taggear_file");
+        t_tag_file fallo;
+        memset(&fallo, 0, sizeof(t_tag_file));
+        fallo.exito = 0;
+        return fallo;
+    }
+
+    t_filesystem* fs = estado->fs;
+    t_log* logger = estado->logger;
+    t_tag_file result = {0};
 
     // Separar tabla y tag origen
-    separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo), result.tag_origen, sizeof(result.tag_origen));
+    separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo),
+                        result.tag_origen, sizeof(result.tag_origen));
 
     // Tag destino: parsear para extraer solo el tag (después del ':')
     char tabla_destino_dummy[128];
-    separar_tabla_y_tag(solicitud->tag_destino, tabla_destino_dummy, sizeof(tabla_destino_dummy), result.tag_destino, sizeof(result.tag_destino));
-    
+    separar_tabla_y_tag(solicitud->tag_destino, tabla_destino_dummy, sizeof(tabla_destino_dummy), result.tag_destino,
+                        sizeof(result.tag_destino));
+
     // Validar que File:Tag origen existe
-    if (!existe_file_tag(fs, result.nombre_archivo, result.tag_origen)) {
+    if (!existe_file_tag(fs, result.nombre_archivo, result.tag_origen))
+    {
         log_error(logger, "Error TAG: File:Tag origen no existe - %s:%s", result.nombre_archivo, result.tag_origen);
         result.exito = 0;
         return result;
     }
 
     // Validar que File:Tag destino NO existe
-    if (existe_file_tag(fs, result.nombre_archivo, result.tag_destino)) {
+    if (existe_file_tag(fs, result.nombre_archivo, result.tag_destino))
+    {
         log_error(logger, "Error TAG: File:Tag destino ya existe - %s:%s", result.nombre_archivo, result.tag_destino);
         result.exito = 0;
         return result;
     }
 
     // Copiar directorio completo del tag origen al destino
-    if (copiar_tag_completo(fs, result.nombre_archivo, result.tag_origen, result.tag_destino, logger) != 0) {
+    if (copiar_tag_completo(fs, result.nombre_archivo, result.tag_origen, result.tag_destino, logger) != 0)
+    {
         log_error(logger, "Error al copiar tag completo: %s:%s -> %s:%s",
-                 result.nombre_archivo, result.tag_origen, result.nombre_archivo, result.tag_destino);
+                  result.nombre_archivo, result.tag_origen, result.nombre_archivo, result.tag_destino);
         result.exito = 0;
         return result;
     }
@@ -246,25 +296,39 @@ t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_filesystem* fs, 
     return result;
 }
 
-t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs, t_log* logger) {
-    t_commit_file result;
-    memset(&result, 0, sizeof(t_commit_file));
+t_commit_file commit_file(const t_solicitud_storage* solicitud, t_storage_estado* estado)
+{
+    if (!estado || !estado->fs)
+    {
+        log_error(estado ? estado->logger : NULL, "Estado o FS nulo en commit_file");
+        t_commit_file fallo;
+        memset(&fallo, 0, sizeof(t_commit_file));
+        fallo.exito = 0;
+        return fallo;
+    }
+
+    t_filesystem* fs = estado->fs;
+    t_log* logger = estado->logger;
+    t_commit_file result = {0};
 
     // Separar tabla y tag
-    separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo), result.tag, sizeof(result.tag));
+    separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo), result.tag,
+                        sizeof(result.tag));
 
     // Cargar metadatos del File:Tag
     t_file_metadata* metadata = cargar_metadatos_archivo(fs, result.nombre_archivo, result.tag, logger);
-    if (metadata == NULL) {
+    if (metadata == NULL)
+    {
         log_error(logger, "Error COMMIT: File:Tag no existe - %s:%s", result.nombre_archivo, result.tag);
         result.exito = 0;
         return result;
     }
 
     // Si ya está en estado COMMITED, retornar sin hacer nada
-    if (metadata->estado == ESTADO_COMMITED) {
+    if (metadata->estado == ESTADO_COMMITED)
+    {
         log_debug(logger, "File:Tag %s:%s ya está en estado COMMITED, no se requiere acción",
-                 result.nombre_archivo, result.tag);
+                  result.nombre_archivo, result.tag);
         strcpy(result.estado, "COMMITED");
         result.bloques_deduplicados = 0;
         result.exito = 1;
@@ -274,7 +338,8 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
 
     // Buffer para leer contenido de bloques
     void* buffer = malloc(fs->superblock->block_size);
-    if (buffer == NULL) {
+    if (buffer == NULL)
+    {
         log_error(logger, "Error al asignar memoria para buffer de lectura");
         destruir_metadatos_archivo(metadata);
         result.exito = 0;
@@ -284,18 +349,21 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
     int bloques_deduplicados = 0;
 
     // Para cada bloque lógico del File:Tag
-    for (int i = 0; i < list_size(metadata->blocks); i++) {
+    for (int i = 0; i < list_size(metadata->blocks); i++)
+    {
         int* bloque_fisico_actual = list_get(metadata->blocks, i);
 
         // Leer contenido del bloque físico actual
-        if (leer_bloque_fisico(fs, *bloque_fisico_actual, buffer, fs->superblock->block_size, logger) < 0) {
+        if (leer_bloque_fisico(fs, *bloque_fisico_actual, buffer, fs->superblock->block_size, logger) < 0)
+        {
             log_error(logger, "Error al leer bloque físico %d", *bloque_fisico_actual);
             continue;
         }
 
         // Calcular hash MD5 del contenido
         char hash[33];
-        if (calcular_hash_md5(buffer, fs->superblock->block_size, hash) != 0) {
+        if (calcular_hash_md5(buffer, fs->superblock->block_size, hash) != 0)
+        {
             log_error(logger, "Error al calcular hash MD5 para bloque %d", *bloque_fisico_actual);
             continue;
         }
@@ -303,7 +371,8 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
         // Buscar si existe un bloque con el mismo hash
         int bloque_existente = buscar_bloque_por_hash(fs, hash);
 
-        if (bloque_existente >= 0 && bloque_existente != *bloque_fisico_actual) {
+        if (bloque_existente >= 0 && bloque_existente != *bloque_fisico_actual)
+        {
             // Encontró un bloque con el mismo contenido (deduplicación)
 
             // Guardar bloque físico actual antes de modificarlo (para el log)
@@ -315,15 +384,17 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
             // Eliminar hard link actual
             char logical_path[1024];
             snprintf(logical_path, sizeof(logical_path), "%s/%s/%s/logical_blocks/%06d.dat",
-                    fs->files_path, result.nombre_archivo, result.tag, i);
+                     fs->files_path, result.nombre_archivo, result.tag, i);
 
-            if (unlink(logical_path) != 0) {
+            if (unlink(logical_path) != 0)
+            {
                 log_error(logger, "Error al eliminar hard link: %s", logical_path);
                 continue;
             }
 
             // Si era la única referencia, marcar el bloque como libre
-            if (referencias == 1) {
+            if (referencias == 1)
+            {
                 marcar_bloque_libre(fs, *bloque_fisico_actual);
                 log_debug(logger, "Bloque físico %d liberado tras deduplicación", *bloque_fisico_actual);
             }
@@ -331,11 +402,12 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
             // Crear hard link al bloque físico pre-existente
             char physical_path[1024];
             snprintf(physical_path, sizeof(physical_path), "%s/block%04d.dat",
-                    fs->physical_blocks_path, bloque_existente);
+                     fs->physical_blocks_path, bloque_existente);
 
-            if (link(physical_path, logical_path) != 0) {
+            if (link(physical_path, logical_path) != 0)
+            {
                 log_error(logger, "Error al crear hard link de deduplicación: %s -> %s",
-                         physical_path, logical_path);
+                          physical_path, logical_path);
                 continue;
             }
 
@@ -344,16 +416,20 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
 
             // Log de deduplicación
             log_info(logger, "##%d - %s:%s Bloque Lógico %d se reasigna de %d a %d",
-                    solicitud->query_id, result.nombre_archivo, result.tag,
-                    i, bloque_fisico_anterior, bloque_existente);
+                     solicitud->query_id, result.nombre_archivo, result.tag,
+                     i, bloque_fisico_anterior, bloque_existente);
 
             bloques_deduplicados++;
-
-        } else if (bloque_existente < 0) {
+        }
+        else if (bloque_existente < 0)
+        {
             // No encontró bloque con mismo hash, agregar al índice
-            if (asociar_hash_bloque(fs, hash, *bloque_fisico_actual) != 0) {
+            if (asociar_hash_bloque(fs, hash, *bloque_fisico_actual) != 0)
+            {
                 log_error(logger, "Error al asociar hash con bloque %d", *bloque_fisico_actual);
-            } else {
+            }
+            else
+            {
                 log_debug(logger, "Hash asociado al bloque físico %d", *bloque_fisico_actual);
             }
         }
@@ -366,7 +442,8 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
     metadata->estado = ESTADO_COMMITED;
 
     // Guardar metadatos actualizados
-    if (guardar_metadatos_archivo(fs, metadata, logger) != 0) {
+    if (guardar_metadatos_archivo(fs, metadata, logger) != 0)
+    {
         log_error(logger, "Error al guardar metadatos después de COMMIT");
         destruir_metadatos_archivo(metadata);
         result.exito = 0;
@@ -380,17 +457,20 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs
     destruir_metadatos_archivo(metadata);
 
     log_debug(logger, "COMMIT completado para %s:%s - %d bloques deduplicados",
-             result.nombre_archivo, result.tag, bloques_deduplicados);
+              result.nombre_archivo, result.tag, bloques_deduplicados);
 
     return result;
 }
 
-t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_storage_estado* estado) {
+t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_storage_estado* estado)
+{
     t_escritura_bloque res;
     memset(&res, 0, sizeof(t_escritura_bloque));
-    separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag, sizeof(res.tag));
+    separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag,
+                        sizeof(res.tag));
 
-    if (!estado || !estado->fs) {
+    if (!estado || !estado->fs)
+    {
         log_error(estado ? estado->logger : NULL, "WRITE: estado o fs nulo");
         res.exito = 0;
         return res;
@@ -406,26 +486,32 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
 
     // Cargar metadatos
     t_file_metadata* meta = cargar_metadatos_archivo(fs, res.nombre_archivo, res.tag, estado->logger);
-    if (meta == NULL) {
+    if (meta == NULL)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - WRITE error: File/Tag inexistente %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - WRITE error: File/Tag inexistente %s:%s", solicitud->query_id,
+                  res.nombre_archivo, res.tag);
         res.exito = 0;
         return res;
     }
 
     // Validar estado
-    if (meta->estado == ESTADO_COMMITED) {
+    if (meta->estado == ESTADO_COMMITED)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_warning(estado->logger, "##%d - WRITE rechazado: %s:%s en ESTADO COMMITED", solicitud->query_id, res.nombre_archivo, res.tag);
+        log_warning(estado->logger, "##%d - WRITE rechazado: %s:%s en ESTADO COMMITED", solicitud->query_id,
+                    res.nombre_archivo, res.tag);
         res.exito = 0;
         destruir_metadatos_archivo(meta);
         return res;
     }
 
     // Validar que posición < tamaño
-    if (solicitud->posicion < 0 || solicitud->posicion >= meta->tamaño) {
+    if (solicitud->posicion < 0 || solicitud->posicion >= meta->tamaño)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - WRITE fuera de límite: posición %d >= tamaño %d para %s:%s", solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - WRITE fuera de límite: posición %d >= tamaño %d para %s:%s",
+                  solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
         res.exito = 0;
         destruir_metadatos_archivo(meta);
         return res;
@@ -436,9 +522,11 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     res.numero_bloque = bloque_logico;
 
     // Verificar que bloque lógico está asignado
-    if (bloque_logico < 0 || bloque_logico >= list_size(meta->blocks)) {
+    if (bloque_logico < 0 || bloque_logico >= list_size(meta->blocks))
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - WRITE fuera de límite lógico: bloque lógico %d no asignado en %s:%s", solicitud->query_id, bloque_logico, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - WRITE fuera de límite lógico: bloque lógico %d no asignado en %s:%s",
+                  solicitud->query_id, bloque_logico, res.nombre_archivo, res.tag);
         res.exito = 0;
         destruir_metadatos_archivo(meta);
         return res;
@@ -449,31 +537,39 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
 
     // Contar referencias al bloque físico dentro de esta metadata (simplificado)
     int referencias = 0;
-    for (int i = 0; i < list_size(meta->blocks); i++) {
+    for (int i = 0; i < list_size(meta->blocks); i++)
+    {
         int* b = list_get(meta->blocks, i);
         if (*b == phys) referencias++;
     }
 
     // Si es única referencia -> escribir directamente en el bloque físico
-    if (referencias <= 1) {
+    if (referencias <= 1)
+    {
         // TODO: Aplicar retardo acceso bloque si está configurado (usleep en microsegundos)
 
-    if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
-    if (escribir_bloque_fisico(fs, phys, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0) {
-            log_error(estado->logger, "##%d - WRITE error al escribir bloque físico %d para %s:%s", solicitud->query_id, phys, res.nombre_archivo, res.tag);
+        if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
+        if (escribir_bloque_fisico(fs, phys, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0)
+        {
+            log_error(estado->logger, "##%d - WRITE error al escribir bloque físico %d para %s:%s", solicitud->query_id,
+                      phys, res.nombre_archivo, res.tag);
             pthread_mutex_unlock(&estado->mutex_file_system);
             destruir_metadatos_archivo(meta);
             res.exito = 0;
             return res;
         }
-        log_info(estado->logger, "##%d - %s:%s Bloque lógico %d escrito en bloque físico %d", solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, phys);
+        log_info(estado->logger, "##%d - %s:%s Bloque lógico %d escrito en bloque físico %d", solicitud->query_id,
+                 res.nombre_archivo, res.tag, bloque_logico, phys);
     }
 
     // Si múltiples referencias -> crear nuevo bloque físico
-    else {
+    else
+    {
         int nuevo = encontrar_bloque_libre(fs);
-        if (nuevo < 0) {
-            log_error(estado->logger, "##%d - WRITE error: no hay bloques libres para COW en %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+        if (nuevo < 0)
+        {
+            log_error(estado->logger, "##%d - WRITE error: no hay bloques libres para COW en %s:%s",
+                      solicitud->query_id, res.nombre_archivo, res.tag);
             pthread_mutex_unlock(&estado->mutex_file_system);
             destruir_metadatos_archivo(meta);
             res.exito = 0;
@@ -485,9 +581,11 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
         log_info(estado->logger, "##%d - Bloque Físico Reservado - Número de Bloque: %d", solicitud->query_id, nuevo);
 
         // Escribir contenido en nuevo bloque físico
-    if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
-    if (escribir_bloque_fisico(fs, nuevo, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0) {
-            log_error(estado->logger, "##%d - WRITE error al escribir nuevo bloque físico %d para %s:%s", solicitud->query_id, nuevo, res.nombre_archivo, res.tag);
+        if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
+        if (escribir_bloque_fisico(fs, nuevo, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0)
+        {
+            log_error(estado->logger, "##%d - WRITE error al escribir nuevo bloque físico %d para %s:%s",
+                      solicitud->query_id, nuevo, res.nombre_archivo, res.tag);
             // rollback marca libre
             marcar_bloque_libre(fs, nuevo);
             pthread_mutex_unlock(&estado->mutex_file_system);
@@ -500,28 +598,38 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
         *pphys = nuevo;
 
         // Actualizar hard links: recrear enlaces y logear cambio
-        if (crear_hard_links_logicos(fs, meta, estado->logger) != 0) {
-            log_error(estado->logger, "##%d - Error recreando hard links tras COW %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
-        } else {
-            log_info(estado->logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d", solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, nuevo);
-            log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d", solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, phys);
+        if (crear_hard_links_logicos(fs, meta, estado->logger) != 0)
+        {
+            log_error(estado->logger, "##%d - Error recreando hard links tras COW %s:%s", solicitud->query_id,
+                      res.nombre_archivo, res.tag);
+        }
+        else
+        {
+            log_info(estado->logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
+                     solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, nuevo);
+            log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
+                     solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, phys);
         }
 
         // Si despues de esto el bloque viejo ya no tiene referencias internas, liberarlo
         int referencias_after = 0;
-        for (int i = 0; i < list_size(meta->blocks); i++) {
+        for (int i = 0; i < list_size(meta->blocks); i++)
+        {
             int* b = list_get(meta->blocks, i);
             if (*b == phys) referencias_after++;
         }
-        if (referencias_after == 0) {
+        if (referencias_after == 0)
+        {
             marcar_bloque_libre(fs, phys);
             log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d", solicitud->query_id, phys);
         }
     }
 
     // Guardar metadata actualizada
-    if (guardar_metadatos_archivo(fs, meta, estado->logger) != 0) {
-        log_error(estado->logger, "##%d - WRITE error guardando metadata para %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+    if (guardar_metadatos_archivo(fs, meta, estado->logger) != 0)
+    {
+        log_error(estado->logger, "##%d - WRITE error guardando metadata para %s:%s", solicitud->query_id,
+                  res.nombre_archivo, res.tag);
         pthread_mutex_unlock(&estado->mutex_file_system);
         destruir_metadatos_archivo(meta);
         res.exito = 0;
@@ -535,15 +643,18 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     return res;
 }
 
-t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_estado* estado) {
+t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_estado* estado)
+{
     t_lectura_bloque res;
     memset(&res, 0, sizeof(t_lectura_bloque));
-    separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag, sizeof(res.tag));
+    separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag,
+                        sizeof(res.tag));
 
     // Aplicar retardo al inicio de la operación
     if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
 
-    if (!estado || !estado->fs) {
+    if (!estado || !estado->fs)
+    {
         log_error(estado ? estado->logger : NULL, "READ: estado o fs nulo");
         res.exito = 0;
         return res;
@@ -555,17 +666,21 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     pthread_mutex_lock(&estado->mutex_file_system);
 
     t_file_metadata* meta = cargar_metadatos_archivo(fs, res.nombre_archivo, res.tag, estado->logger);
-    if (meta == NULL) {
+    if (meta == NULL)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - READ error: File/Tag inexistente %s:%s", solicitud->query_id, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - READ error: File/Tag inexistente %s:%s", solicitud->query_id,
+                  res.nombre_archivo, res.tag);
         res.exito = 0;
         return res;
     }
 
     // Validar posición dentro del tamaño
-    if (solicitud->posicion < 0 || solicitud->posicion >= meta->tamaño) {
+    if (solicitud->posicion < 0 || solicitud->posicion >= meta->tamaño)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - READ fuera de límite: posición %d >= tamaño %d para %s:%s", solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - READ fuera de límite: posición %d >= tamaño %d para %s:%s",
+                  solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
         res.exito = 0;
         destruir_metadatos_archivo(meta);
         return res;
@@ -575,9 +690,11 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     int bloque_logico = solicitud->posicion / block_size;
     res.numero_bloque = bloque_logico;
 
-    if (bloque_logico < 0 || bloque_logico >= list_size(meta->blocks)) {
+    if (bloque_logico < 0 || bloque_logico >= list_size(meta->blocks))
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - READ fuera de límite lógico: bloque lógico %d no asignado en %s:%s", solicitud->query_id, bloque_logico, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - READ fuera de límite lógico: bloque lógico %d no asignado en %s:%s",
+                  solicitud->query_id, bloque_logico, res.nombre_archivo, res.tag);
         res.exito = 0;
         destruir_metadatos_archivo(meta);
         return res;
@@ -591,9 +708,11 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     memset(buffer, 0, sizeof(buffer));
     if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
     int leidos = leer_bloque_fisico(fs, phys, buffer, block_size, estado->logger);
-    if (leidos < 0) {
+    if (leidos < 0)
+    {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - READ error leyendo bloque físico %d para %s:%s", solicitud->query_id, phys, res.nombre_archivo, res.tag);
+        log_error(estado->logger, "##%d - READ error leyendo bloque físico %d para %s:%s", solicitud->query_id, phys,
+                  res.nombre_archivo, res.tag);
         res.exito = 0;
         destruir_metadatos_archivo(meta);
         return res;
@@ -605,7 +724,8 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     res.contenido[copy_len] = '\0';
 
     // Log
-    log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico);
+    log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", solicitud->query_id,
+             res.nombre_archivo, res.tag, bloque_logico);
 
     destruir_metadatos_archivo(meta);
     pthread_mutex_unlock(&estado->mutex_file_system);
@@ -614,38 +734,54 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     return res;
 }
 
-t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_filesystem* fs, t_log* logger) {
-    t_eliminacion_tag result;
-    memset(&result, 0, sizeof(t_eliminacion_tag));
+t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_storage_estado* estado)
+{
+    if (!estado || !estado->fs)
+    {
+        log_error(estado ? estado->logger : NULL, "DELETE: estado o fs nulo");
+        t_eliminacion_tag fallo = {0};
+        fallo.exito = 0;
+        return fallo;
+    }
+
+    t_filesystem* fs = estado->fs;
+    t_log* logger = estado->logger;
+
+    t_eliminacion_tag result = {0};
 
     // Separar tabla y tag
-    separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo), result.tag, sizeof(result.tag));
+    separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo), result.tag,
+                        sizeof(result.tag));
 
     // Validar que File:Tag existe
-    if (!existe_file_tag(fs, result.nombre_archivo, result.tag)) {
+    if (!existe_file_tag(fs, result.nombre_archivo, result.tag))
+    {
         log_error(logger, "Error DELETE: File:Tag no existe - %s:%s", result.nombre_archivo, result.tag);
         result.exito = 0;
         return result;
     }
 
     // Validar que NO es el archivo inicial protegido
-    if (es_archivo_inicial_protegido(result.nombre_archivo, result.tag)) {
+    if (es_archivo_inicial_protegido(result.nombre_archivo, result.tag))
+    {
         log_error(logger, "Error DELETE: No se puede eliminar el archivo inicial protegido - %s:%s",
-                 result.nombre_archivo, result.tag);
+                  result.nombre_archivo, result.tag);
         result.exito = 0;
         return result;
     }
 
     // Cargar metadatos del archivo
     t_file_metadata* metadata = cargar_metadatos_archivo(fs, result.nombre_archivo, result.tag, logger);
-    if (metadata == NULL) {
+    if (metadata == NULL)
+    {
         log_error(logger, "Error al cargar metadatos para DELETE: %s:%s", result.nombre_archivo, result.tag);
         result.exito = 0;
         return result;
     }
 
     // Para cada bloque lógico
-    for (int i = 0; i < list_size(metadata->blocks); i++) {
+    for (int i = 0; i < list_size(metadata->blocks); i++)
+    {
         int* bloque_fisico = list_get(metadata->blocks, i);
 
         // Obtener path del hard link
@@ -657,16 +793,19 @@ t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_filesyste
         int referencias = contar_referencias_bloque(fs, *bloque_fisico, logger);
 
         // Eliminar hard link
-        if (unlink(logical_path) == 0) {
+        if (unlink(logical_path) == 0)
+        {
             log_info(logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
-                    solicitud->query_id, result.nombre_archivo, result.tag, i, *bloque_fisico);
+                     solicitud->query_id, result.nombre_archivo, result.tag, i, *bloque_fisico);
         }
 
         // Si no hay otras referencias (solo quedaba este hard link), marcar libre en bitmap
-        if (referencias == 1) {
-            if (marcar_bloque_libre(fs, *bloque_fisico) == 0) {
+        if (referencias == 1)
+        {
+            if (marcar_bloque_libre(fs, *bloque_fisico) == 0)
+            {
                 log_info(logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d",
-                        solicitud->query_id, *bloque_fisico);
+                         solicitud->query_id, *bloque_fisico);
             }
         }
     }
@@ -674,8 +813,9 @@ t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_filesyste
     // Eliminar directorio del tag completo
     char tag_path[1024];
     snprintf(tag_path, sizeof(tag_path), "%s/%s/%s", fs->files_path, result.nombre_archivo, result.tag);
-    
-    if (eliminar_directorios(tag_path, logger) != 0) {
+
+    if (eliminar_directorios(tag_path, logger) != 0)
+    {
         log_error(logger, "Error al eliminar directorio del tag: %s", tag_path);
         destruir_metadatos_archivo(metadata);
         result.exito = 0;
@@ -684,14 +824,18 @@ t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_filesyste
 
     // Verificar si no quedan más tags del file
     int tags_restantes = contar_tags_de_file(fs, result.nombre_archivo, logger);
-    if (tags_restantes == 0) {
+    if (tags_restantes == 0)
+    {
         // Eliminar directorio del file
         char file_path[1024];
         snprintf(file_path, sizeof(file_path), "%s/%s", fs->files_path, result.nombre_archivo);
 
-        if (eliminar_directorios(file_path, logger) != 0) {
+        if (eliminar_directorios(file_path, logger) != 0)
+        {
             log_error(logger, "Error al eliminar directorio del file: %s", file_path);
-        } else {
+        }
+        else
+        {
             log_debug(logger, "Directorio del file eliminado (no quedan tags): %s", file_path);
         }
     }
