@@ -38,6 +38,18 @@ int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instru
  */
 int ejecutar_instruccion(t_worker_estado* estado, const char* instruccion, int query_id);
 
+/**
+ * @brief Ejecuta FLUSH implícito para TODOS los File:Tag que tienen páginas modificadas
+ * 
+ * Recorre la tabla de páginas de memoria interna y ejecuta FLUSH para cada
+ * File:Tag que tenga al menos una página marcada como modificada.
+ * 
+ * @param estado Estado del worker
+ * @param query_id ID de la query para logging
+ * @return 0 si fue exitoso, -1 en caso de error
+ */
+int flush_todos_archivos_modificados(t_worker_estado* estado, int query_id);
+
 // Funciones específicas para cada instrucción
 int ejecutar_create(t_worker_estado* estado, const char* instruccion, int query_id);
 int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, int query_id);

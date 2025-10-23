@@ -76,11 +76,11 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
 /**
  * Procesa la operación TAG recibida desde un worker y devuelve un objeto mock.
  */
-t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_log* logger);
+t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_filesystem* fs, t_log* logger);
 /**
  * Procesa la operación COMMIT recibida desde un worker y devuelve un objeto mock.
  */
-t_commit_file commit_file(const t_solicitud_storage* solicitud, t_log* logger);
+t_commit_file commit_file(const t_solicitud_storage* solicitud, t_filesystem* fs, t_log* logger);
 
 /**
  * Procesa la operación WRITE recibida desde un worker y realiza la escritura real.
@@ -93,6 +93,6 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
 /**
  * Procesa la operación DELETE recibida desde un worker y devuelve un objeto mock.
  */
-t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_log* logger);
+t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_filesystem* fs, t_log* logger);
 
 #endif

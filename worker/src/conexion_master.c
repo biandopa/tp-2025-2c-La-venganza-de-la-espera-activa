@@ -6,6 +6,7 @@
 #include <sys/socket.h>
 #include <sys/time.h>
 #include "../../utils/include/conexiones.h"
+#include "../include/query_interpreter.h"
 #include "../include/serializacion.h"
 
 t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_master, const char* worker_id,
@@ -169,6 +170,7 @@ void* listener_desalojos_master(void* arg)
     t_conexion_master* conexion = args->conexion;
     t_query_worker* query = args->query_actual;
     t_log* logger = args->logger;
+    t_worker_estado* estado = args->estado;
 
     // Monitorear el socket del Master con select() sin timeout
     fd_set readfds;
@@ -236,6 +238,14 @@ void* listener_desalojos_master(void* arg)
             // Verificar si es desalojo
             if (mensaje.es_desalojo == 1)
             {
+                // Ejecutar FLUSH implícito para TODOS los File:Tag modificados
+                log_debug(logger, "## Query %d: Ejecutando FLUSH implícito antes de desalojo", query->pid);
+                if (flush_todos_archivos_modificados(estado, query->pid) != 0)
+                {
+                    log_warning(logger, "## Query %d: Errores al ejecutar FLUSH implícito durante desalojo",
+                                query->pid);
+                }
+
                 // Marcar query como interrumpida
                 pthread_mutex_lock(&query->mutex_interrupcion);
                 query->interrumpida = 1;

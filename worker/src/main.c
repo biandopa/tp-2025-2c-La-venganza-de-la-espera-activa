@@ -143,7 +143,7 @@ int main(const int argc, char* argv[]) {
             
             pthread_mutex_destroy(&query->mutex_interrupcion);
             free(query->archivo_query);
-            free((void*)query);
+            free(query);
             continue;
         }
 
@@ -153,6 +153,7 @@ int main(const int argc, char* argv[]) {
             listener_args->conexion = estado->conexion_master;
             listener_args->query_actual = query;
             listener_args->logger = logger;
+            listener_args->estado = estado;
             
             pthread_t listener_thread;
             pthread_attr_t attr_listener;
