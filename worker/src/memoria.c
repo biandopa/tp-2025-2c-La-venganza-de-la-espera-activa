@@ -62,7 +62,7 @@ t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pa
     return memoria;
 }
 
-bool paginas_presentes_en_tabla(const t_memoria_interna* mem, char* file_tag, const int* paginas, const int cantidad_paginas) {
+bool paginas_presentes_en_tabla(const t_memoria_interna* mem, char* file_tag, const int pagina) {
     // Obtener la tabla correspondiente a ese file_tag
     const t_tabla_paginas* tabla = dictionary_get(mem->tabla_de_paginas, file_tag);
     if (tabla == NULL) {
@@ -70,26 +70,19 @@ bool paginas_presentes_en_tabla(const t_memoria_interna* mem, char* file_tag, co
     }
 
     // Verificamos cada número de página del array
-    for (int i = 0; i < cantidad_paginas; i++) {
-        int nro_pag = paginas[i];
         bool encontrada = false;
 
         // Buscar si esa página está en la lista de la tabla
         for (int j = 0; j < list_size(tabla->paginas); j++) {
             const t_entrada_pagina* entrada = list_get(tabla->paginas, j);
-            if (entrada->numero_pagina == nro_pag) {
+            if (entrada->numero_pagina == pagina) {
                 encontrada = true;
                 break;
             }
-        }
+        }    
 
-        if (!encontrada) {
-            return false; // Si una falta, devolvemos false directamente
-        }
-    }
-
-    // Si todas se encontraron
-    return true;
+    // Si se encontro
+    return encontrada;
 }
 //Funcion de PONER TODO EN CERO
 
@@ -119,6 +112,50 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
     // 2. Traducir dirección lógica a dirección física
     // 3. Escribir datos en los marcos correspondientes
     // 4. Marcar páginas como modificadas
+
+    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+    if (tabla == NULL) {
+        printf("No se encontró el file_tag: %s\n", file_tag);
+        return NULL;
+    }
+
+    // 2. Buscar la página dentro de la lista
+    t_entrada_pagina* entrada_encontrada = NULL;
+
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+        if (entrada->numero_pagina == direccion) {
+            entrada_encontrada = entrada;
+            break;
+        }
+    }
+
+    if (entrada_encontrada == NULL) {
+        printf("No se encontró la página %d en %s\n", direccion, file_tag);
+        return NULL;
+    }
+
+    // 3. Obtener el bloque físico
+    int bloque = entrada_encontrada->bloque;
+
+    // 4. Calcular la dirección en memoria
+
+    void* origen = memoria->memoria + (bloque * memoria->tam_pagina);
+    void* buffer = malloc( memoria->tam_pagina);
+
+    memcpy(buffer, origen, memoria->tam_pagina);
+
+    void* destino = memoria->memoria + (bloque * memoria->tam_pagina);
+
+    memcpy(destino, datos, tamanio);
+
+
+    //checkear si es LRU o Clock
+    if(memoria->algoritmo == 'LRU'){
+        actualizar_LRU(memoria, entrada_encontrada);
+        //Modificar bit de Modificado
+        entrada_encontrada->bit_modificado = true;
+    }
     
     // Log obligatorio - Escritura Memoria
     log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", 
@@ -129,7 +166,7 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 }
 
 // TODO: Implementar lectura de memoria con sistema de paginación
-int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, char* buffer, const int tamanio, const int query_id, t_log* logger) {
+int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger) {
     if (memoria == NULL || file_tag == NULL || buffer == NULL || logger == NULL) {
         log_error(logger, "Parámetros inválidos para leer_de_memoria");
         return -1;
@@ -140,14 +177,243 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     // 2. Traducir dirección lógica a dirección física
     // 3. Leer datos desde los marcos correspondientes
     // 4. Copiar al buffer de salida
+
+
+    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+    if (tabla == NULL) {
+        printf("No se encontró el file_tag: %s\n", file_tag);
+        return NULL;
+    }
+
+    // 2. Buscar la página dentro de la lista
+    t_entrada_pagina* entrada_encontrada = NULL;
+
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+        if (entrada->numero_pagina == numero_pagina) {
+            entrada_encontrada = entrada;
+            break;
+        }
+    }
+
+    if (entrada_encontrada == NULL) {
+        printf("No se encontró la página %d en %s\n", numero_pagina, file_tag);
+        return NULL;
+    }
+
+    // 3. Obtener el bloque físico
+    int bloque = entrada_encontrada->bloque;
+
+    // 4. Calcular la dirección en memoria
+
+    void* origen = memoria->memoria + (bloque * memoria->tam_pagina);
+    void* buffer = malloc( memoria->tam_pagina);
+
+    memcpy(buffer, origen, memoria->tam_pagina);
+
+    //checkear si es LRU o Clock
+    actualizar_LRU(memoria, entrada_encontrada);
     
-    log_warning(logger, "STUB: leer_de_memoria - Implementación pendiente para %s desde dirección %d", file_tag, direccion);
+    
+
+
+    
+    log_warning(logger, "STUB: leer_de_memoria - Implementación pendiente para %s desde dirección %d", file_tag, pagina);
     // Temporalmente llenar buffer con datos de prueba
-    snprintf(buffer, tamanio, "STUB_DATA");
+    snprintf(buffer, pagina, "STUB_DATA");
     
     // Log obligatorio - Lectura Memoria
-    log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
-             query_id, direccion, tamanio, buffer);
+    /*log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
+             query_id, direccion, tamanio, buffer);*/
     
     return 0; // Retornar OK temporalmente
+}
+
+
+void actualizar_LRU(t_memoria_interna* memoria, t_entrada_pagina* entrada) {
+    // Ya existe entonces la busco
+    bool encontrada = false;
+    for (int i = 0; i < list_size(memoria->paginasOrdenadas); i++) {
+        t_entrada_pagina* pag = list_get(memoria->paginasOrdenadas, i);
+        if (pag == entrada) {
+            encontrada = true;
+            // Sacar la página de su posición actual
+            list_remove(memoria->paginasOrdenadas, i);
+            break;
+        }
+    }
+
+    // Agregarla al frente (posición 0)
+    list_add_in_index(memoria->paginasOrdenadas, 0, entrada);
+}
+
+int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger, char* valor_leido) {
+
+    //checkear si es LRU o Clock
+    if(memoria->algoritmo == 'LRU'){
+            
+        //si hay espacio solo la agrega primera
+        if(( memoria->tamanio_memoria / memoria->tam_pagina) == list_size(memoria->paginasOrdenadas) ){
+
+            //Si no hay espacio hace esto
+            int ultima_pos = list_size(memoria->paginasOrdenadas) - 1;
+            t_entrada_pagina* victima = list_get(memoria->paginasOrdenadas, ultima_pos);
+
+            //Verificar si fue modificada
+            if (victima->bit_modificado) {
+                printf("💾 La página %d (bloque %d) está modificada. Debe escribirse a disco.\n",
+                    victima->numero_pagina, victima->bloque);
+                //MANDARLA A MEMORIA!!!
+            } 
+
+            //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
+            t_entrada_pagina* victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
+
+            t_tabla_paginas* tablaDePaginas = dictionary_get(memoria->tabla_de_paginas, file_tag);
+
+            list_remove_by_condition(tablaDePaginas->paginas, pagina);
+
+            memoria->bitmap_libres[victima->bloque] = true;
+            memoria->cant_paginas_libres++;
+
+            void* direccion_bloque = memoria->memoria + (victima->bloque * memoria->tam_pagina);
+            memset(direccion_bloque, 0, memoria->tam_pagina);
+
+            free(victima);
+        }
+
+        t_tabla_paginas* tabla;
+
+        if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag)) {
+            printf(" No existe una tabla de páginas para el file_tag '%s'\n", file_tag);
+
+            tabla = malloc(sizeof(t_tabla_paginas));
+            tabla->file_tag = strdup(file_tag);
+            tabla->paginas = list_create();
+
+            dictionary_put(memoria->tabla_de_paginas, tabla->file_tag, tabla);
+            printf(" Creada nueva tabla de páginas para '%s'\n", file_tag);
+        }
+
+        tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+
+        //buysco un bloque libre
+        int bloque_libre = -1;
+        for (int i = 0; i < (memoria->tamanio_memoria / memoria->tam_pagina); i++) {
+            if (memoria->bitmap_libres[i]) {
+                bloque_libre = i;
+                break;
+            }
+        }
+
+        t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));
+        nueva->numero_pagina = pagina;
+        nueva->bloque = bloque_libre;
+        nueva->bit_modificado = false;
+        nueva->bit_uso = true; 
+
+
+        void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
+        memcpy(destino, valor_leido, memoria->tam_pagina);       // copiar contenido
+
+        list_add(tabla->paginas, nueva);
+        list_add_in_index(memoria->paginasOrdenadas, 0, nueva); // al frente (más reciente)
+
+        memoria->bitmap_libres[bloque_libre] = false;
+        memoria->cant_paginas_libres--;
+
+
+        //agregar la nueva primera
+        //agregarla en la memoria en el bloque correspondiente 
+        //y en el bitmap
+        
+    }
+
+    int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger, char* valor_leido, char* valor_write) {
+
+        //checkear si es LRU o Clock
+        if(memoria->algoritmo == 'LRU'){
+                
+            //si hay espacio solo la agrega primera
+            //el if esta para ver cuando no hay espacio
+            if(( memoria->tamanio_memoria / memoria->tam_pagina) == list_size(memoria->paginasOrdenadas) ){
+
+                //Si no hay espacio hace esto
+                int ultima_pos = list_size(memoria->paginasOrdenadas) - 1;
+                t_entrada_pagina* victima = list_get(memoria->paginasOrdenadas, ultima_pos);
+
+                //Verificar si fue modificada
+                if (victima->bit_modificado) {
+                    printf("💾 La página %d (bloque %d) está modificada. Debe escribirse a disco.\n",
+                        victima->numero_pagina, victima->bloque);
+                    //MANDARLA A MEMORIA!!!
+                } 
+
+                //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
+                t_entrada_pagina* victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
+
+                t_tabla_paginas* tablaDePaginas = dictionary_get(memoria->tabla_de_paginas, file_tag);
+
+                list_remove_by_condition(tablaDePaginas->paginas, pagina);
+
+                memoria->bitmap_libres[victima->bloque] = true;
+                memoria->cant_paginas_libres++;
+
+                void* direccion_bloque = memoria->memoria + (victima->bloque * memoria->tam_pagina);
+                memset(direccion_bloque, 0, memoria->tam_pagina);
+
+                free(victima);
+            }
+
+            t_tabla_paginas* tabla;
+
+            if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag)) {
+                printf(" No existe una tabla de páginas para el file_tag '%s'\n", file_tag);
+
+                tabla = malloc(sizeof(t_tabla_paginas));
+                tabla->file_tag = strdup(file_tag);
+                tabla->paginas = list_create();
+
+                dictionary_put(memoria->tabla_de_paginas, tabla->file_tag, tabla);
+                printf(" Creada nueva tabla de páginas para '%s'\n", file_tag);
+            }
+
+            tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+
+            //buysco un bloque libre
+            int bloque_libre = -1;
+            for (int i = 0; i < (memoria->tamanio_memoria / memoria->tam_pagina); i++) {
+                if (memoria->bitmap_libres[i]) {
+                    bloque_libre = i;
+                    break;
+                }
+            }
+
+            t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));
+            nueva->numero_pagina = pagina;
+            nueva->bloque = bloque_libre;
+            nueva->bit_modificado = true;
+            nueva->bit_uso = true; 
+
+
+            void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
+            memcpy(destino, valor_leido, memoria->tam_pagina);       // copiar contenido
+            memcpy(destino, valor_write, memoria->tam_pagina);       // copiar contenido
+
+
+            list_add(tabla->paginas, nueva);
+            list_add_in_index(memoria->paginasOrdenadas, 0, nueva); // al frente (más reciente)
+
+            memoria->bitmap_libres[bloque_libre] = false;
+            memoria->cant_paginas_libres--;
+
+
+            //agregar la nueva primera
+            //agregarla en la memoria en el bloque correspondiente 
+            //y en el bitmap
+        }
+    }
+
+
+
 }

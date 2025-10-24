@@ -224,6 +224,14 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     char* file_tag = strtok(NULL, " ");
     const char* direccion_str = strtok(NULL, " ");
     char* contenido = strtok(NULL, ""); // Resto del mensaje
+
+    // Parsear file:tag
+    char file_tag_copia[256];
+    strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
+    file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
+    
+    char* nombre_archivo = strtok(file_tag_copia, ":");
+    char* tag = strtok(NULL, ":");    char* tag_origen = strtok(NULL, ":");
     
     if (file_tag == NULL || direccion_str == NULL || contenido == NULL) {
         log_error(estado->logger, "WRITE: Faltan parámetros file:tag dirección contenido");
@@ -241,9 +249,43 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     
     // Escribir en memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
-    if (escribir_en_memoria(memoria, file_tag, direccion, contenido, strlen(contenido), query_id, estado->logger) != 0) {
+    /*if (escribir_en_memoria(memoria, file_tag, direccion, contenido, strlen(contenido), query_id, estado->logger) != 0) {
         log_error(estado->logger, "Error al escribir en memoria interna");
         return -1;
+    }*/
+
+
+    //traer el tamanio de pagina
+    int  tamanio =  strlen(contenido);
+    int pagina_inicial = direccion / memoria->tam_pagina;
+    int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
+    int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
+
+    for (int i = 0; i < cantidad_paginas; i++) {
+
+        if( paginas_presentes_en_tabla(memoria, file_tag, pagina_inicial)){ 
+
+            if (escribir_en_memoria(memoria, file_tag, pagina_inicial, buffer, query_id, estado->logger) != 0) {
+                log_error(estado->logger, "Error al leer de memoria interna");
+                return -1;
+            }
+
+        }else{
+            //PARTE DEL ELSE
+            // Construir parámetros y ejecutar operación
+            parametros_operacion_t params = {
+                .query_id = query_id,
+                .nombre_archivo = nombre_archivo,
+                .tag = tag_origen,
+                .direccion_base = direccion,
+                .tamanio = 10
+            };
+        
+            const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_WRITE, &params, estado->logger, "WRITE");
+            //cargarla en memoria interna aca
+            //cargar_escritura_en_memoria()
+        }
+        pagina_inicial ++;
     }
 
     log_debug(estado->logger, "WRITE ejecutado: %s en dirección %d -> [%s]", file_tag, direccion, contenido);
@@ -268,6 +310,13 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
 
     const int direccion = atoi(direccion_str);
     const int tamanio = atoi(tam_str);
+    // Parsear file:tag
+    char file_tag_copia[256];
+    strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
+    file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
+    
+    char* nombre_archivo = strtok(file_tag_copia, ":");
+    char* tag = strtok(NULL, ":");    char* tag_origen = strtok(NULL, ":");
     
     // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
     // Si faltan páginas:
@@ -275,14 +324,53 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     //   2. Verificar cuáles NO están en memoria usando tabla de páginas
     //   3. Solicitar páginas faltantes al Storage con READ
     //   4. Cargar páginas recibidas en memoria interna
-    
+
+    // FOR PARA VER SI CADA PAGINA ESTA O NO EN MEMORIA
+
+
     // Leer de memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
+    //traer el tamanio de pagina
+    int pagina_inicial = direccion / memoria->tam_pagina;
+    int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
+    int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
+
     char buffer[512];
-    if (leer_de_memoria(memoria, file_tag, direccion, buffer, tamanio, query_id, estado->logger) != 0) {
+    /*if (leer_de_memoria(memoria, file_tag, direccion, buffer, tamanio, query_id, estado->logger) != 0) {
         log_error(estado->logger, "Error al leer de memoria interna");
         return -1;
+    }*/
+
+    for (int i = 0; i < cantidad_paginas; i++) {
+
+        if( paginas_presentes_en_tabla(memoria, file_tag, pagina_inicial)){ 
+
+            if (leer_de_memoria(memoria, file_tag, pagina, buffer, query_id, estado->logger) != 0) {
+                log_error(estado->logger, "Error al leer de memoria interna");
+                return -1;
+            }
+
+        }else{
+            //PARTE DEL ELSE
+            // Construir parámetros y ejecutar operación
+            parametros_operacion_t params = {
+                .query_id = query_id,
+                .nombre_archivo = nombre_archivo,
+                .tag = tag_origen,
+                .direccion_base = direccion,
+                .tamanio = tamanio
+            };
+        
+            const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ");
+            //cargarla en memoria interna aca
+            //cargar_lectura_en_memoria()
+        }
+        pagina_inicial ++;
     }
+
+
+    log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> [%.*s]", 
+             file_tag, direccion, tamanio, tamanio, buffer);
 
     // TODO: Enviar resultado al Master
     // El enunciado especifica: "deberá enviar dicha información al módulo Master"
@@ -292,9 +380,6 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     //
     // Por ahora, el resultado se envía implícitamente en el mensaje de finalización al Master
     // pero debería implementarse un mecanismo explícito para enviar resultados parciales
-    
-    log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> [%.*s]", 
-             file_tag, direccion, tamanio, tamanio, buffer);
     
     return 0;
 }
