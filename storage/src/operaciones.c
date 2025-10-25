@@ -41,7 +41,7 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
     }
 
     // Verificar si el archivo ya existe (cargar metadatos)
-    pthread_mutex_lock(&estado->mutex_file_system); // proteger acceso al FS
+    /*pthread_mutex_lock(&estado->mutex_file_system); // proteger acceso al FS
     t_file_metadata* existing = cargar_metadatos_archivo(estado->fs, resp.nombre_archivo, resp.tag_inicial,
                                                          estado->logger);
     pthread_mutex_unlock(&estado->mutex_file_system);
@@ -54,7 +54,7 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
         resp.bloques_asignados = 0;
         destruir_metadatos_archivo(existing);
         return resp;
-    }
+    }*/
 
     // Crear en el filesystem
     pthread_mutex_lock(&estado->mutex_file_system);
@@ -129,50 +129,14 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     if (bloques_nuevos > bloques_viejos)
     {
         int faltan = bloques_nuevos - bloques_viejos;
+        // Al incrementar el tamaño, todos los bloques lógicos nuevosdeben apuntar inicialmente al bloque físico 0
         for (int i = 0; i < faltan; i++)
         {
-            int libre = encontrar_bloque_libre(fs);
-            if (libre < 0)
-            {
-                log_error(estado->logger, "##%d - TRUNCATE error: no hay bloques libres al solicitar %s:%s",
-                          solicitud->query_id, res.nombre_archivo, res.tag);
-                // rollback: liberar los bloques que pudimos asignar
-                for (int j = 0; j < res.bloques_asignados; j++)
-                {
-                    int ultimo = *((int*)list_get(meta->blocks, bloques_viejos + j));
-                    marcar_bloque_libre(fs, ultimo);
-                    log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d",
-                             solicitud->query_id, ultimo);
-                }
-                destruir_metadatos_archivo(meta);
-                pthread_mutex_unlock(&estado->mutex_file_system);
-                res.exito = 0;
-                return res;
-            }
-
-            // Marcar ocupado y agregar a metadata
-            marcar_bloque_ocupado(fs, libre);
-            log_info(estado->logger, "##%d - Bloque Físico Reservado - Número de Bloque: %d", solicitud->query_id,
-                     libre);
-
-            // Agregar al final de la lista de bloques físicos
+            // Agregar bloque 0 a la metadata (todos los nuevos bloques apuntan a bloque 0)
             int* pblock = malloc(sizeof(int));
-            *pblock = libre;
+            *pblock = 0;
             list_add(meta->blocks, pblock);
             res.bloques_asignados++;
-
-            // Crear hard link lógico
-            if (crear_hard_links_logicos(fs, meta, estado->logger) != 0)
-            {
-                log_error(estado->logger, "##%d - Error creando hard links para %s:%s tras reservar bloque %d",
-                          solicitud->query_id, res.nombre_archivo, res.tag, libre);
-            }
-            else
-            {
-                int logical_index = list_size(meta->blocks) - 1;
-                log_info(estado->logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
-                         solicitud->query_id, res.nombre_archivo, res.tag, logical_index, libre);
-            }
         }
         meta->tamaño = res.nuevo_tamanio;
     }
@@ -188,28 +152,32 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
             int* pphys = list_get(meta->blocks, ultimo_indice);
             int phys = *pphys;
 
-            // Contar referencias: buscar en todos los archivos si este bloque físico está referenciado
-            int referencias = 0;
+            // Construir path del hard link lógico a eliminar
+            char logical_path[1024];
+            snprintf(logical_path, sizeof(logical_path), "%s/%s/%s/logical_blocks/%06d.dat",
+                     fs->files_path, res.nombre_archivo, res.tag, ultimo_indice);
 
-            for (int k = 0; k < list_size(meta->blocks); k++)
+            // Contar referencias ANTES de eliminar el hard link
+            int referencias = contar_referencias_bloque(fs, phys, estado->logger);
+
+            // Eliminar el hard link del sistema de archivos
+            if (unlink(logical_path) == 0)
             {
-                int* b = list_get(meta->blocks, k);
-                if (*b == phys) referencias++;
+                log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
+                         solicitud->query_id, res.nombre_archivo, res.tag, ultimo_indice, phys);
             }
 
-            // Si solo aparece una vez en esta metadata, liberarlo
-            if (referencias <= 1)
+            // Si era la única referencia al bloque físico, marcarlo como libre
+            if (referencias == 1)
             {
                 marcar_bloque_libre(fs, phys);
                 log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d", solicitud->query_id,
                          phys);
             }
 
-            // Eliminar hard link lógico correspondiente: recrear hard links sin el último
+            // Eliminar de la lista de bloques de la metadata
             list_remove_and_destroy_element(meta->blocks, ultimo_indice, free);
             res.bloques_liberados++;
-            log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
-                     solicitud->query_id, res.nombre_archivo, res.tag, ultimo_indice, phys);
         }
         meta->tamaño = res.nuevo_tamanio;
     }
