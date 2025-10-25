@@ -163,7 +163,8 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
             // Eliminar el hard link del sistema de archivos
             if (unlink(logical_path) == 0)
             {
-                log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
+                log_info(estado->logger,
+                         "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
                          solicitud->query_id, res.nombre_archivo, res.tag, ultimo_indice, phys);
             }
 
@@ -514,8 +515,6 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     // Si es única referencia -> escribir directamente en el bloque físico
     if (referencias <= 1)
     {
-        // TODO: Aplicar retardo acceso bloque si está configurado (usleep en microsegundos)
-
         if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
         if (escribir_bloque_fisico(fs, phys, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0)
         {
@@ -526,8 +525,8 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
             res.exito = 0;
             return res;
         }
-        log_info(estado->logger, "##%d - %s:%s Bloque lógico %d escrito en bloque físico %d", solicitud->query_id,
-                 res.nombre_archivo, res.tag, bloque_logico, phys);
+        log_debug(estado->logger, "##%d - %s:%s Bloque lógico %d escrito en bloque físico %d", solicitud->query_id,
+                  res.nombre_archivo, res.tag, bloque_logico, phys);
     }
 
     // Si múltiples referencias -> crear nuevo bloque físico
@@ -690,10 +689,6 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     size_t copy_len = (size_t)leidos < sizeof(res.contenido) - 1 ? (size_t)leidos : sizeof(res.contenido) - 1;
     memcpy(res.contenido, buffer, copy_len);
     res.contenido[copy_len] = '\0';
-
-    // Log
-    log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d", solicitud->query_id,
-             res.nombre_archivo, res.tag, bloque_logico);
 
     destruir_metadatos_archivo(meta);
     pthread_mutex_unlock(&estado->mutex_file_system);
