@@ -1,7 +1,9 @@
 #include "../include/conexion_worker.h"
 #include <pthread.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
 #include <commons/log.h>
@@ -24,13 +26,46 @@ static t_storage_operation string_to_operation(const char* op_string) {
 }
 
 void* manejar_conexion_worker(void* arg) {
+    // Validar que el argumento no sea NULL
+    if (arg == NULL) {
+        fprintf(stderr, "ERROR CRÍTICO: arg es NULL en manejar_conexion_worker\n");
+        return (void*)-1;
+    }
+
     // Extraer argumentos del thread correctamente
     t_thread_args* args = arg;
     const int cliente_fd = args->cliente_fd;
     t_storage_estado* estado = args->estado;
 
+    // Validar que el estado no sea NULL antes de liberar args
+    if (estado == NULL) {
+        fprintf(stderr, "ERROR CRÍTICO: estado es NULL en manejar_conexion_worker (FD: %d)\n", cliente_fd);
+        free(args);
+        close(cliente_fd);
+        return (void*)-1;
+    }
+
+    // Validar que los campos críticos del estado no sean NULL
+    if (estado->logger == NULL) {
+        fprintf(stderr, "ERROR CRÍTICO: estado->logger es NULL en manejar_conexion_worker (FD: %d)\n", cliente_fd);
+        free(args);
+        close(cliente_fd);
+        return (void*)-1;
+    }
+
+    if (estado->fs == NULL) {
+        log_error(estado->logger, "ERROR CRÍTICO: estado->fs es NULL en manejar_conexion_worker (FD: %d)", cliente_fd);
+        free(args);
+        close(cliente_fd);
+        return (void*)-1;
+    }
+
     // Liberar la memoria de los argumentos del thread, ya que no la necesitamos más
     free(args);
+
+    // Log de debug para confirmar que el estado está correcto
+    log_debug(estado->logger, "Thread worker iniciado correctamente (FD: %d, estado: %p, logger: %p, fs: %p)", 
+              cliente_fd, (void*)estado, (void*)estado->logger, (void*)estado->fs);
 
     // Crear estructura de conexión
     t_conexion_worker* nueva_conexion = malloc(sizeof(t_conexion_worker));
