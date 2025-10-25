@@ -140,7 +140,7 @@ void* loop_planificacion(void* arg)
                 if (worker_a_desalojar != -1)
                 {
                     // Desalojar worker (el PC se almacena automáticamente en la query)
-                    if (desalojar_worker(worker_a_desalojar, "PRIORIDAD") == 0)
+                    if (desalojar_worker(worker_a_desalojar, "PRIORIDADES") == 0)
                     {
                         worker_libre = worker_a_desalojar;
                     }
@@ -301,7 +301,7 @@ int desalojar_worker(const int worker_id, const char* motivo)
     // 2. Esperar respuesta del Worker con timeout (SOLO si es por PRIORIDAD)
     int pc_actual_del_worker = query_desalojada->pc; // valor por defecto
 
-    if (strcmp(motivo, "PRIORIDAD") == 0)
+    if (strcmp(motivo, "PRIORIDADES") == 0)
     {
         // Solo esperamos respuesta si es desalojo por prioridad
         // (si es por DESCONEXION, el Worker no puede responder a tiempo)
@@ -345,7 +345,7 @@ int desalojar_worker(const int worker_id, const char* motivo)
     }
     // Si es por DESCONEXION, no esperamos respuesta y usamos el PC actual
 
-    if (strcmp(motivo, "PRIORIDAD") == 0)
+    if (strcmp(motivo, "PRIORIDADES") == 0)
     {
         // Cambiar estado de la query a READY para que pueda ser reasignada
         cambiar_estado_query(query_desalojada, ESTADO_READY, estado_global->logger);
