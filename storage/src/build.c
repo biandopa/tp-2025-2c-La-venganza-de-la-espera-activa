@@ -2,6 +2,7 @@
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <commons/log.h>
 #include <commons/collections/list.h>
 #include "../../utils/include/conexiones.h"
@@ -155,6 +156,9 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
 
     case OP_FLUSH:
         {
+            // Aplicar retardo al inicio de la operación
+            if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
+
             // Sincronizar bitmap
             int exito = 1;
             if (sincronizar_bitmap(estado->fs) != 0)
