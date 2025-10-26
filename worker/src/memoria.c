@@ -28,6 +28,19 @@ t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pa
     const int cant_paginas = tam_memoria / tam_pagina;
     memoria->cant_paginas_libres = cant_paginas;
     memoria->tam_pagina = tam_pagina;
+    
+    // Inicializar tamaño total y estructuras auxiliares
+    memoria->tamanio_memoria = tam_memoria;
+    memoria->paginasOrdenadas = list_create();
+    if (memoria->paginasOrdenadas == NULL) {
+        log_error(logger, "Error al crear lista paginasOrdenadas");
+        free(memoria->memoria);
+        free(memoria);
+        return NULL;
+    }
+
+    // Test LRU (BORRAR DESPUES)
+    memoria->algoritmo = strdup("LRU");
 
     // Crear bitmap para rastrear páginas libres/ocupadas
     // true = libre, false = ocupada
@@ -35,6 +48,7 @@ t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pa
     if (memoria->bitmap_libres == NULL) {
         log_error(logger, "Error al asignar bitmap de páginas");
         free(memoria->memoria);
+        free(memoria->algoritmo);
         free(memoria);
         return NULL;
     }
@@ -51,7 +65,9 @@ t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pa
     if (memoria->tabla_de_paginas == NULL) {
         log_error(logger, "Error al crear diccionario de tablas de páginas");
         free(memoria->bitmap_libres);
+        list_destroy(memoria->paginasOrdenadas);
         free(memoria->memoria);
+        free(memoria->algoritmo);
         free(memoria);
         return NULL;
     }
@@ -68,21 +84,16 @@ bool paginas_presentes_en_tabla(const t_memoria_interna* mem, char* file_tag, co
     if (tabla == NULL) {
         return false; // No existe esa tabla → no hay ninguna página
     }
+    
+    // Buscar si esa página está en la lista de la tabla
+    for (int j = 0; j < list_size(tabla->paginas); j++) {
+        const t_entrada_pagina* entrada = list_get(tabla->paginas, j);
+        if (entrada->numero_pagina == pagina) {
+            return true;
+        }
+    }
 
-    // Verificamos cada número de página del array
-        bool encontrada = false;
-
-        // Buscar si esa página está en la lista de la tabla
-        for (int j = 0; j < list_size(tabla->paginas); j++) {
-            const t_entrada_pagina* entrada = list_get(tabla->paginas, j);
-            if (entrada->numero_pagina == pagina) {
-                encontrada = true;
-                break;
-            }
-        }    
-
-    // Si se encontro
-    return encontrada;
+    return false;
 }
 //Funcion de PONER TODO EN CERO
 
@@ -116,7 +127,7 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
     t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
     if (tabla == NULL) {
         printf("No se encontró el file_tag: %s\n", file_tag);
-        return NULL;
+        return -1;
     }
 
     // 2. Buscar la página dentro de la lista
@@ -132,7 +143,7 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 
     if (entrada_encontrada == NULL) {
         printf("No se encontró la página %d en %s\n", direccion, file_tag);
-        return NULL;
+        return -1;
     }
 
     // 3. Obtener el bloque físico
@@ -151,12 +162,13 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 
 
     //checkear si es LRU o Clock
-    if(memoria->algoritmo == 'LRU'){
+      if (strcmp(memoria->algoritmo, "LRU") == 0) {
         actualizar_LRU(memoria, entrada_encontrada);
-        //Modificar bit de Modificado
-        entrada_encontrada->bit_modificado = true;
+
     }
-    
+    //Modificar bit de Modificado
+    entrada_encontrada->bit_modificado = true;
+
     // Log obligatorio - Escritura Memoria
     log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", 
              query_id, direccion, datos);
@@ -182,7 +194,7 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
     if (tabla == NULL) {
         printf("No se encontró el file_tag: %s\n", file_tag);
-        return NULL;
+        return -1;
     }
 
     // 2. Buscar la página dentro de la lista
@@ -198,7 +210,7 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
 
     if (entrada_encontrada == NULL) {
         printf("No se encontró la página %d en %s\n", numero_pagina, file_tag);
-        return NULL;
+        return -1;
     }
 
     // 3. Obtener el bloque físico
@@ -212,11 +224,10 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     memcpy(buffer, origen, memoria->tam_pagina);
 
     //checkear si es LRU o Clock
-    actualizar_LRU(memoria, entrada_encontrada);
+    if (memoria->algoritmo && strcmp(memoria->algoritmo, "LRU") == 0) {
+        actualizar_LRU(memoria, entrada_encontrada);
+    }
     
-    
-
-
     
     log_warning(logger, "STUB: leer_de_memoria - Implementación pendiente para %s desde dirección %d", file_tag, pagina);
     // Temporalmente llenar buffer con datos de prueba
@@ -232,11 +243,11 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
 
 void actualizar_LRU(t_memoria_interna* memoria, t_entrada_pagina* entrada) {
     // Ya existe entonces la busco
-    bool encontrada = false;
+    //bool encontrada = false; CREO QUE NO HACE FALTA
     for (int i = 0; i < list_size(memoria->paginasOrdenadas); i++) {
         t_entrada_pagina* pag = list_get(memoria->paginasOrdenadas, i);
         if (pag == entrada) {
-            encontrada = true;
+           // encontrada = true;
             // Sacar la página de su posición actual
             list_remove(memoria->paginasOrdenadas, i);
             break;
@@ -250,7 +261,7 @@ void actualizar_LRU(t_memoria_interna* memoria, t_entrada_pagina* entrada) {
 int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger, char* valor_leido) {
 
     //checkear si es LRU o Clock
-    if(memoria->algoritmo == 'LRU'){
+    if(strcmp(memoria->algoritmo, "LRU") == 0){
             
         //si hay espacio solo la agrega primera
         if(( memoria->tamanio_memoria / memoria->tam_pagina) == list_size(memoria->paginasOrdenadas) ){
@@ -328,11 +339,11 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
         //y en el bitmap
         
     }
-
-    int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger, char* valor_leido, char* valor_write) {
+}
+int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger, char* valor_leido, char* valor_write) {
 
         //checkear si es LRU o Clock
-        if(memoria->algoritmo == 'LRU'){
+        if(strcmp(memoria->algoritmo, "LRU") == 0){
                 
             //si hay espacio solo la agrega primera
             //el if esta para ver cuando no hay espacio
@@ -411,9 +422,5 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             //agregar la nueva primera
             //agregarla en la memoria en el bloque correspondiente 
             //y en el bitmap
-        }
     }
-
-
-
 }
