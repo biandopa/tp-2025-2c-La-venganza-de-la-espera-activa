@@ -193,8 +193,17 @@ int main(const int argc, char* argv[]) {
                 .pc = query->pc
             };
             strncpy(msg_resultado.estado, "ERROR", sizeof(msg_resultado.estado) - 1);
-            snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
-                    "Error en la ejecución de la query");
+            
+            // Usar el mensaje de error específico del Storage si está disponible
+            if (strlen(estado->ultimo_error) > 0) {
+                snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
+                        "%s", estado->ultimo_error);
+                // Limpiar el buffer de error para la próxima query
+                estado->ultimo_error[0] = '\0';
+            } else {
+                snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
+                        "Error en la ejecución de la query");
+            }
             
             // Enviar resultado de error al Master
             if (enviar_resultado_a_master(estado->conexion_master, &msg_resultado, logger) != 0) {

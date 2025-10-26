@@ -33,6 +33,9 @@ t_worker_estado* inicializar_worker_estado(t_log* logger, const char* worker_id,
     estado->conexion_storage = NULL;
     estado->conexion_master = NULL;
 
+    // Inicializar buffer de error
+    estado->ultimo_error[0] = '\0';
+
     // Inicializar memoria interna
     estado->memoria_interna = crear_memoria_interna(tam_memoria, tam_pagina, logger);
     if (estado->memoria_interna == NULL) {

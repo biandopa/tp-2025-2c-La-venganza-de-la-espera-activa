@@ -37,6 +37,19 @@ typedef enum {
     ESTADO_COMMITED
 } t_file_estado;
 
+// Tipos de errores en las operaciones del Storage
+typedef enum {
+    NINGUN_ERROR,                      // Sin error
+    ERROR_FILE_TAG_INEXISTENTE,         // File:Tag no existe
+    ERROR_TAG_INEXISTENTE,              // Tag no existe
+    ERROR_FILE_TAG_PREEXISTENTE,        // File:Tag ya existe
+    ERROR_ESPACIO_INSUFICIENTE,         // No hay bloques físicos disponibles
+    ERROR_ESCRITURA_NO_PERMITIDA,       // Intento de escribir/truncar un File:Tag COMMITED
+    ERROR_LECTURA_FUERA_LIMITE,         // Lectura fuera del tamaño del File:Tag
+    ERROR_ESCRITURA_FUERA_LIMITE,       // Escritura fuera del tamaño del File:Tag
+    ERROR_INTERNO                        // Error interno del sistema
+} t_storage_error;
+
 // Estructura para una solicitud de operación del Storage
 typedef struct {
     t_storage_operation operacion;

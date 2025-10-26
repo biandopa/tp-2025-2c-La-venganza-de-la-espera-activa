@@ -1,5 +1,4 @@
 #include "../include/operaciones.h"
-#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -22,10 +21,40 @@ int separar_tabla_y_tag(const char* tabla_version, char* tabla, size_t tabla_len
     return 1;
 }
 
+// Obtiene el mensaje de error correspondiente a un código de error
+const char* obtener_mensaje_error(t_storage_error error_code)
+{
+    switch (error_code)
+    {
+    case NINGUN_ERROR:
+        return "Sin error";
+    case ERROR_FILE_TAG_INEXISTENTE:
+        return "ERROR: File:Tag inexistente";
+    case ERROR_TAG_INEXISTENTE:
+        return "ERROR: Tag inexistente";
+    case ERROR_FILE_TAG_PREEXISTENTE:
+        return "ERROR: File:Tag preexistente";
+    case ERROR_ESPACIO_INSUFICIENTE:
+        return "ERROR: Espacio insuficiente";
+    case ERROR_ESCRITURA_NO_PERMITIDA:
+        return "ERROR: Escritura no permitida - File:Tag en estado COMMITED";
+    case ERROR_LECTURA_FUERA_LIMITE:
+        return "ERROR: Lectura fuera de limite";
+    case ERROR_ESCRITURA_FUERA_LIMITE:
+        return "ERROR: Escritura fuera de limite";
+    case ERROR_INTERNO:
+        return "ERROR: Error interno del sistema";
+    default:
+        return "ERROR: Desconocido";
+    }
+}
+
 t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estado* estado)
 {
     t_creacion_file resp;
     memset(&resp, 0, sizeof(t_creacion_file));
+    resp.error_code = NINGUN_ERROR;
+    resp.error_msg[0] = '\0';
 
     // Aplicar retardo al inicio de la operación
     if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
@@ -37,27 +66,30 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
         log_error(estado->logger, "Formato inválido para tabla_version: %s", solicitud->tabla_version);
         strcpy(resp.estado, "ERROR");
         resp.bloques_asignados = -1;
+        resp.error_code = ERROR_INTERNO;
+        snprintf(resp.error_msg, sizeof(resp.error_msg), "ERROR: Formato inválido de File:Tag");
         return resp;
     }
 
-    // Verificar si el archivo ya existe (cargar metadatos)
-    /*pthread_mutex_lock(&estado->mutex_file_system); // proteger acceso al FS
-    t_file_metadata* existing = cargar_metadatos_archivo(estado->fs, resp.nombre_archivo, resp.tag_inicial,
-                                                         estado->logger);
-    pthread_mutex_unlock(&estado->mutex_file_system);
+    // Verificar si el archivo ya existe
+    pthread_mutex_lock(&estado->mutex_file_system);
+    char metadata_path[1024];
+    snprintf(metadata_path, sizeof(metadata_path), "%s/%s/%s/metadata.config",
+             estado->fs->files_path, resp.nombre_archivo, resp.tag_inicial);
 
-    if (existing != NULL)
+    if (access(metadata_path, F_OK) == 0)
     {
-        // File preexistente
-        log_warning(estado->logger, "Intento de crear File preexistente: %s:%s", resp.nombre_archivo, resp.tag_inicial);
-        strcpy(resp.estado, "ALREADY_EXISTS");
+        // File:Tag preexistente - ERROR
+        log_warning(estado->logger, "##%d - CREATE error: File:Tag preexistente - %s:%s",
+                    solicitud->query_id, resp.nombre_archivo, resp.tag_inicial);
         resp.bloques_asignados = 0;
-        destruir_metadatos_archivo(existing);
+        resp.error_code = ERROR_FILE_TAG_PREEXISTENTE;
+        strcpy(resp.error_msg, obtener_mensaje_error(resp.error_code));
+        pthread_mutex_unlock(&estado->mutex_file_system);
         return resp;
-    }*/
+    }
 
     // Crear en el filesystem
-    pthread_mutex_lock(&estado->mutex_file_system);
     int rc = crear_archivo_fs(estado->fs, resp.nombre_archivo, resp.tag_inicial, estado->logger);
     pthread_mutex_unlock(&estado->mutex_file_system);
 
@@ -66,6 +98,8 @@ t_creacion_file crear_file(const t_solicitud_storage* solicitud, t_storage_estad
         log_error(estado->logger, "Error al crear archivo en FS: %s:%s", resp.nombre_archivo, resp.tag_inicial);
         strcpy(resp.estado, "ERROR");
         resp.bloques_asignados = -1;
+        resp.error_code = ERROR_INTERNO;
+        snprintf(resp.error_msg, sizeof(resp.error_msg), "ERROR: Fallo interno al crear File:Tag");
         return resp;
     }
 
@@ -78,6 +112,8 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
 {
     t_truncado_file res;
     memset(&res, 0, sizeof(t_truncado_file));
+    res.error_code = NINGUN_ERROR;
+    res.error_msg[0] = '\0';
     separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag,
                         sizeof(res.tag));
     res.nuevo_tamanio = solicitud->longitud;
@@ -89,6 +125,8 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     {
         log_error(estado ? estado->logger : NULL, "Estado o FS nulo en truncar_file");
         res.exito = 0;
+        res.error_code = ERROR_INTERNO;
+        snprintf(res.error_msg, sizeof(res.error_msg), "ERROR: Fallo interno al truncar File:Tag");
         return res;
     }
 
@@ -104,6 +142,8 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
         log_error(estado->logger, "##%d - TRUNCATE error: archivo no existe %s:%s", solicitud->query_id,
                   res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_FILE_TAG_INEXISTENTE;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         return res;
     }
 
@@ -111,9 +151,11 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     if (meta->estado == ESTADO_COMMITED)
     {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_warning(estado->logger, "##%d - TRUNCATE rechazado: %s:%s en ESTADO COMMITED", solicitud->query_id,
-                    res.nombre_archivo, res.tag);
+        log_warning(estado->logger, "##%d - TRUNCATE error: Escritura no permitida - %s:%s en estado COMMITED",
+                    solicitud->query_id, res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_ESCRITURA_NO_PERMITIDA;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         return res;
     }
 
@@ -212,18 +254,25 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
 
 t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_storage_estado* estado)
 {
+    t_tag_file result;
+    memset(&result, 0, sizeof(t_tag_file));
+    result.error_code = NINGUN_ERROR;
+    result.error_msg[0] = '\0';
+
+    // Aplicar retardo al inicio de la operación
+    if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
+
     if (!estado || !estado->fs)
     {
         log_error(estado ? estado->logger : NULL, "Estado o FS nulo en taggear_file");
-        t_tag_file fallo;
-        memset(&fallo, 0, sizeof(t_tag_file));
-        fallo.exito = 0;
-        return fallo;
+        result.exito = 0;
+        result.error_code = ERROR_INTERNO;
+        snprintf(result.error_msg, sizeof(result.error_msg), "ERROR: Fallo interno al taggear File:Tag");
+        return result;
     }
 
     t_filesystem* fs = estado->fs;
     t_log* logger = estado->logger;
-    t_tag_file result = {0};
 
     // Separar tabla y tag origen
     separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo),
@@ -237,16 +286,22 @@ t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_storage_estado* 
     // Validar que File:Tag origen existe
     if (!existe_file_tag(fs, result.nombre_archivo, result.tag_origen))
     {
-        log_error(logger, "Error TAG: File:Tag origen no existe - %s:%s", result.nombre_archivo, result.tag_origen);
+        log_warning(logger, "##%d - TAG rechazado: File:Tag origen inexistente - %s:%s",
+                    solicitud->query_id, result.nombre_archivo, result.tag_origen);
         result.exito = 0;
+        result.error_code = ERROR_FILE_TAG_INEXISTENTE;
+        strcpy(result.error_msg, obtener_mensaje_error(result.error_code));
         return result;
     }
 
     // Validar que File:Tag destino NO existe
     if (existe_file_tag(fs, result.nombre_archivo, result.tag_destino))
     {
-        log_error(logger, "Error TAG: File:Tag destino ya existe - %s:%s", result.nombre_archivo, result.tag_destino);
+        log_warning(logger, "##%d - TAG rechazado: File:Tag destino preexistente - %s:%s",
+                    solicitud->query_id, result.nombre_archivo, result.tag_destino);
         result.exito = 0;
+        result.error_code = ERROR_FILE_TAG_PREEXISTENTE;
+        strcpy(result.error_msg, obtener_mensaje_error(result.error_code));
         return result;
     }
 
@@ -267,18 +322,25 @@ t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_storage_estado* 
 
 t_commit_file commit_file(const t_solicitud_storage* solicitud, t_storage_estado* estado)
 {
+    t_commit_file result;
+    memset(&result, 0, sizeof(t_commit_file));
+    result.error_code = NINGUN_ERROR;
+    result.error_msg[0] = '\0';
+
+    // Aplicar retardo al inicio de la operación
+    if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
+
     if (!estado || !estado->fs)
     {
         log_error(estado ? estado->logger : NULL, "Estado o FS nulo en commit_file");
-        t_commit_file fallo;
-        memset(&fallo, 0, sizeof(t_commit_file));
-        fallo.exito = 0;
-        return fallo;
+        result.exito = 0;
+        result.error_code = ERROR_INTERNO;
+        snprintf(result.error_msg, sizeof(result.error_msg), "ERROR: Fallo interno al commit File:Tag");
+        return result;
     }
 
     t_filesystem* fs = estado->fs;
     t_log* logger = estado->logger;
-    t_commit_file result = {0};
 
     // Separar tabla y tag
     separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo), result.tag,
@@ -288,8 +350,11 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_storage_estado
     t_file_metadata* metadata = cargar_metadatos_archivo(fs, result.nombre_archivo, result.tag, logger);
     if (metadata == NULL)
     {
-        log_error(logger, "Error COMMIT: File:Tag no existe - %s:%s", result.nombre_archivo, result.tag);
+        log_warning(logger, "##%d - COMMIT rechazado: File:Tag inexistente - %s:%s",
+                    solicitud->query_id, result.nombre_archivo, result.tag);
         result.exito = 0;
+        result.error_code = ERROR_FILE_TAG_INEXISTENTE;
+        strcpy(result.error_msg, obtener_mensaje_error(result.error_code));
         return result;
     }
 
@@ -321,6 +386,9 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_storage_estado
     for (int i = 0; i < list_size(metadata->blocks); i++)
     {
         int* bloque_fisico_actual = list_get(metadata->blocks, i);
+
+        // Aplicar retardo de acceso a bloque antes de leer
+        if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
 
         // Leer contenido del bloque físico actual
         if (leer_bloque_fisico(fs, *bloque_fisico_actual, buffer, fs->superblock->block_size, logger) < 0)
@@ -435,20 +503,25 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
 {
     t_escritura_bloque res;
     memset(&res, 0, sizeof(t_escritura_bloque));
+    res.error_code = NINGUN_ERROR;
+    res.error_msg[0] = '\0';
     separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag,
                         sizeof(res.tag));
+
+    // Aplicar retardo al inicio de la operación
+    if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
 
     if (!estado || !estado->fs)
     {
         log_error(estado ? estado->logger : NULL, "WRITE: estado o fs nulo");
         res.exito = 0;
+        res.error_code = ERROR_FILE_TAG_INEXISTENTE;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         return res;
     }
 
     t_filesystem* fs = estado->fs;
     const int block_size = fs->superblock->block_size;
-
-    // Aplicar retardo global de operación si está configurado (config)
 
     // Proteger acceso al FS
     pthread_mutex_lock(&estado->mutex_file_system);
@@ -458,9 +531,11 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     if (meta == NULL)
     {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - WRITE error: File/Tag inexistente %s:%s", solicitud->query_id,
-                  res.nombre_archivo, res.tag);
+        log_warning(estado->logger, "##%d - WRITE rechazado: File:Tag inexistente %s:%s", solicitud->query_id,
+                    res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_FILE_TAG_INEXISTENTE;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         return res;
     }
 
@@ -468,9 +543,11 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     if (meta->estado == ESTADO_COMMITED)
     {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_warning(estado->logger, "##%d - WRITE rechazado: %s:%s en ESTADO COMMITED", solicitud->query_id,
-                    res.nombre_archivo, res.tag);
+        log_warning(estado->logger, "##%d - WRITE rechazado: Escritura no permitida - %s:%s en estado COMMITED",
+                    solicitud->query_id, res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_ESCRITURA_NO_PERMITIDA;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         destruir_metadatos_archivo(meta);
         return res;
     }
@@ -479,9 +556,12 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     if (solicitud->posicion < 0 || solicitud->posicion >= meta->tamaño)
     {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - WRITE fuera de límite: posición %d >= tamaño %d para %s:%s",
-                  solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
+        log_warning(estado->logger,
+                    "##%d - WRITE rechazado: Escritura fuera de limite - posición %d >= tamaño %d para %s:%s",
+                    solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_ESCRITURA_FUERA_LIMITE;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         destruir_metadatos_archivo(meta);
         return res;
     }
@@ -535,11 +615,14 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
         int nuevo = encontrar_bloque_libre(fs);
         if (nuevo < 0)
         {
-            log_error(estado->logger, "##%d - WRITE error: no hay bloques libres para COW en %s:%s",
-                      solicitud->query_id, res.nombre_archivo, res.tag);
+            log_warning(estado->logger,
+                        "##%d - WRITE rechazado: Espacio insuficiente - no hay bloques libres para COW en %s:%s",
+                        solicitud->query_id, res.nombre_archivo, res.tag);
             pthread_mutex_unlock(&estado->mutex_file_system);
             destruir_metadatos_archivo(meta);
             res.exito = 0;
+            res.error_code = ERROR_ESPACIO_INSUFICIENTE;
+            strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
             return res;
         }
 
@@ -614,6 +697,8 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
 {
     t_lectura_bloque res;
     memset(&res, 0, sizeof(t_lectura_bloque));
+    res.error_code = NINGUN_ERROR;
+    res.error_msg[0] = '\0';
     separar_tabla_y_tag(solicitud->tabla_version, res.nombre_archivo, sizeof(res.nombre_archivo), res.tag,
                         sizeof(res.tag));
 
@@ -624,6 +709,8 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     {
         log_error(estado ? estado->logger : NULL, "READ: estado o fs nulo");
         res.exito = 0;
+        res.error_code = ERROR_INTERNO;
+        snprintf(res.error_msg, sizeof(res.error_msg), "ERROR: Fallo interno al leer File:Tag");
         return res;
     }
 
@@ -636,9 +723,11 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     if (meta == NULL)
     {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - READ error: File/Tag inexistente %s:%s", solicitud->query_id,
-                  res.nombre_archivo, res.tag);
+        log_warning(estado->logger, "##%d - READ rechazado: File:Tag inexistente %s:%s", solicitud->query_id,
+                    res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_FILE_TAG_INEXISTENTE;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         return res;
     }
 
@@ -646,9 +735,12 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
     if (solicitud->posicion < 0 || solicitud->posicion >= meta->tamaño)
     {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - READ fuera de límite: posición %d >= tamaño %d para %s:%s",
-                  solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
+        log_warning(estado->logger,
+                    "##%d - READ rechazado: Lectura fuera de limite - posición %d >= tamaño %d para %s:%s",
+                    solicitud->query_id, solicitud->posicion, meta->tamaño, res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_LECTURA_FUERA_LIMITE;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
         destruir_metadatos_archivo(meta);
         return res;
     }
@@ -699,18 +791,25 @@ t_lectura_bloque leer_bloque(const t_solicitud_storage* solicitud, t_storage_est
 
 t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_storage_estado* estado)
 {
+    t_eliminacion_tag result;
+    memset(&result, 0, sizeof(t_eliminacion_tag));
+    result.error_code = NINGUN_ERROR;
+    result.error_msg[0] = '\0';
+
+    // Aplicar retardo al inicio de la operación
+    if (estado && estado->retardo_operacion > 0) usleep(estado->retardo_operacion * 1000);
+
     if (!estado || !estado->fs)
     {
         log_error(estado ? estado->logger : NULL, "DELETE: estado o fs nulo");
-        t_eliminacion_tag fallo = {0};
-        fallo.exito = 0;
-        return fallo;
+        result.exito = 0;
+        result.error_code = ERROR_INTERNO;
+        snprintf(result.error_msg, sizeof(result.error_msg), "ERROR: Fallo interno al eliminar File:Tag");
+        return result;
     }
 
     t_filesystem* fs = estado->fs;
     t_log* logger = estado->logger;
-
-    t_eliminacion_tag result = {0};
 
     // Separar tabla y tag
     separar_tabla_y_tag(solicitud->tabla_version, result.nombre_archivo, sizeof(result.nombre_archivo), result.tag,
@@ -719,8 +818,11 @@ t_eliminacion_tag eliminar_tag(const t_solicitud_storage* solicitud, t_storage_e
     // Validar que File:Tag existe
     if (!existe_file_tag(fs, result.nombre_archivo, result.tag))
     {
-        log_error(logger, "Error DELETE: File:Tag no existe - %s:%s", result.nombre_archivo, result.tag);
+        log_warning(logger, "##%d - DELETE rechazado: File:Tag inexistente - %s:%s",
+                    solicitud->query_id, result.nombre_archivo, result.tag);
         result.exito = 0;
+        result.error_code = ERROR_FILE_TAG_INEXISTENTE;
+        strcpy(result.error_msg, obtener_mensaje_error(result.error_code));
         return result;
     }
 

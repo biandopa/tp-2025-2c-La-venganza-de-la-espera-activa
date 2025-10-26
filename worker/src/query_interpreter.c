@@ -241,7 +241,8 @@ int ejecutar_create(t_worker_estado* estado, const char* instruccion, const int 
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_CREATE, &params, estado->logger, "CREATE");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_CREATE, &params, estado->logger, "CREATE",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
     
     return resultado;
 }
@@ -284,7 +285,8 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, const in
         .tamanio = tamanio
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TRUNCATE, &params, estado->logger, "TRUNCATE");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TRUNCATE, &params, estado->logger, "TRUNCATE",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
     
     return resultado;
 }
@@ -431,7 +433,8 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion, const int que
         .tag_destino = tag_destino
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TAG, &params, estado->logger, "TAG");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TAG, &params, estado->logger, "TAG",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
     
     return resultado;
 }
@@ -478,7 +481,8 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion, const int 
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_COMMIT, &params, estado->logger, "COMMIT");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_COMMIT, &params, estado->logger, "COMMIT",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
     
     return resultado;
 }
@@ -527,7 +531,8 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_FLUSH, &params, estado->logger, "FLUSH");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_FLUSH, &params, estado->logger, "FLUSH",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
     
     // Limpiar los bits de modificada después de hacer FLUSH exitoso
     if (resultado == 0 && estado->memoria_interna != NULL) {
@@ -580,7 +585,8 @@ int ejecutar_delete(t_worker_estado* estado, const char* instruccion, const int 
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_DELETE, &params, estado->logger, "DELETE");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_DELETE, &params, estado->logger, "DELETE",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
     
     return resultado;
 }
