@@ -112,7 +112,7 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag) {
 }
 
 // TODO: Implementar escritura en memoria con sistema de paginación
-int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, const char* datos, const int tamanio, const int query_id, t_log* logger) {
+int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, const char* datos, const int query_id, t_log* logger) {
     if (memoria == NULL || file_tag == NULL || datos == NULL || logger == NULL) {
         log_error(logger, "Parámetros inválidos para escribir_en_memoria");
         return -1;
@@ -158,7 +158,7 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 
     void* destino = memoria->memoria + (bloque * memoria->tam_pagina);
 
-    memcpy(destino, datos, tamanio);
+    memcpy(destino, datos, memoria->tam_pagina);
 
 
     //checkear si es LRU o Clock
@@ -169,6 +169,9 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
     //Modificar bit de Modificado
     entrada_encontrada->bit_modificado = true;
 
+    //Bit de uso para CLOCK_M no afecta el funcionamiento de LRU asi que puede quedar aca
+    entrada_encontrada->bit_uso = true;
+
     // Log obligatorio - Escritura Memoria
     log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s", 
              query_id, direccion, datos);
@@ -178,7 +181,7 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 }
 
 // TODO: Implementar lectura de memoria con sistema de paginación
-int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger) {
+int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer,int tamanio, const int query_id, t_log* logger) {
     if (memoria == NULL || file_tag == NULL || buffer == NULL || logger == NULL) {
         log_error(logger, "Parámetros inválidos para leer_de_memoria");
         return -1;
@@ -202,14 +205,14 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
 
     for (int i = 0; i < list_size(tabla->paginas); i++) {
         t_entrada_pagina* entrada = list_get(tabla->paginas, i);
-        if (entrada->numero_pagina == numero_pagina) {
+        if (entrada->numero_pagina == pagina) {
             entrada_encontrada = entrada;
             break;
         }
     }
 
     if (entrada_encontrada == NULL) {
-        printf("No se encontró la página %d en %s\n", numero_pagina, file_tag);
+        printf("No se encontró la página %d en %s\n", pagina, file_tag);
         return -1;
     }
 
@@ -219,14 +222,18 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     // 4. Calcular la dirección en memoria
 
     void* origen = memoria->memoria + (bloque * memoria->tam_pagina);
-    void* buffer = malloc( memoria->tam_pagina);
+    void* buffer1 = malloc( memoria->tam_pagina);
 
-    memcpy(buffer, origen, memoria->tam_pagina);
+    memcpy(buffer1, origen, memoria->tam_pagina);
 
     //checkear si es LRU o Clock
     if (memoria->algoritmo && strcmp(memoria->algoritmo, "LRU") == 0) {
         actualizar_LRU(memoria, entrada_encontrada);
     }
+
+    //El puntero entiendo queda igual entonces no hace falta actualizar nada aca mas q el bit    
+    //Bit de uso para CLOCK_M no afecta el funcionamiento de LRU asi que puede quedar aca
+    entrada_encontrada->bit_uso = true;
     
     
     log_warning(logger, "STUB: leer_de_memoria - Implementación pendiente para %s desde dirección %d", file_tag, pagina);
@@ -278,7 +285,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             } 
 
             //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
-            t_entrada_pagina* victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
+            victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
 
             t_tabla_paginas* tablaDePaginas = dictionary_get(memoria->tabla_de_paginas, file_tag);
 
@@ -339,6 +346,112 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
         //y en el bitmap
         
     }
+
+
+    if(strcmp(memoria->algoritmo, "CLOCK-M") == 0){
+            
+
+            //CLOCK-M
+
+            // 2 CASOS CON ESPACIO                  SIN ESPACIO
+            //CON ESPACIO:
+            //LO AGREGA ULTIMO paginasOrdenadas
+            //Actualiza el puntero para que apunte a esa nueva posicion
+
+        //si hay espacio la agrega y apunta el puntero a esa posicion
+        if(( memoria->tamanio_memoria / memoria->tam_pagina) >  list_size(memoria->paginasOrdenadas) ){
+
+
+            t_tabla_paginas* tabla;
+
+            if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag)) {
+                printf(" No existe una tabla de páginas para el file_tag '%s'\n", file_tag);
+
+                tabla = malloc(sizeof(t_tabla_paginas));
+                tabla->file_tag = strdup(file_tag);
+                tabla->paginas = list_create();
+
+                dictionary_put(memoria->tabla_de_paginas, tabla->file_tag, tabla);
+                printf(" Creada nueva tabla de páginas para '%s'\n", file_tag);
+            }
+
+            tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+
+            //buysco un bloque libre
+            int bloque_libre = -1;
+            for (int i = 0; i < (memoria->tamanio_memoria / memoria->tam_pagina); i++) {
+                if (memoria->bitmap_libres[i]) {
+                    bloque_libre = i;
+                    break;
+                }
+            }
+
+            t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));
+            nueva->numero_pagina = pagina;
+            nueva->bloque = bloque_libre;
+            nueva->bit_modificado = false;
+            nueva->bit_uso = true; 
+    
+            //Calculo el puntero para que apunte directo en cual debe arrancar osea seria puntero +1
+            memoria->puntero_clock = (bloque_libre + 1) % (memoria->tamanio_memoria / memoria->tam_pagina);
+
+
+            void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
+            memcpy(destino, valor_leido, memoria->tam_pagina);       // copiar contenido
+
+            list_add(tabla->paginas, nueva);
+            list_add(memoria->paginasOrdenadas, nueva); // al frente (más reciente)
+
+            memoria->bitmap_libres[bloque_libre] = false;
+            memoria->cant_paginas_libres--;
+
+        }else{
+            // SIN ESPACIO
+            //Corre algoritmo
+            //LO REEMPLAZA (verificar si va a memoria)
+            //LO agrega
+            //Modifica puntero para disparar al agregado
+
+            int victima_idx = algoritmo_clock_mejorado(memoria);
+
+            t_entrada_pagina* victima = list_get(memoria->paginasOrdenadas, victima_idx);
+
+            if (victima->bit_modificado) {
+                //escribir_pagina_a_disco(victima);
+                //Envia pagina a memoria
+            }
+
+            list_remove_by_condition(tablaDePaginas->paginas, pagina);
+
+            int bloque_libre = -1;
+            for (int i = 0; i < (memoria->tamanio_memoria / memoria->tam_pagina); i++) {
+                if (memoria->bitmap_libres[i]) {
+                    bloque_libre = i;
+                    break;
+                }
+            }
+            t_tabla_paginas* tabla;
+            t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));
+            nueva->numero_pagina = pagina;
+            nueva->bloque = bloque_libre;
+            nueva->bit_modificado = false;
+            nueva->bit_uso = true; 
+
+            void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
+            memcpy(destino, valor_leido, memoria->tam_pagina);       // copiar contenido
+
+            list_add(tabla->paginas, nueva);
+            list_replace(memoria->paginasOrdenadas, victima_idx, nueva);
+
+
+           //Calculo el puntero para que apunte directo en cual debe arrancar osea seria puntero +1
+            memoria->puntero_clock = (victima_idx + 1) % (memoria->tamanio_memoria / memoria->tam_pagina);
+
+            free(victima);
+
+        }
+
+    }
 }
 int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger, char* valor_leido, char* valor_write) {
 
@@ -361,7 +474,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
                 } 
 
                 //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
-                t_entrada_pagina* victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
+                victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
 
                 t_tabla_paginas* tablaDePaginas = dictionary_get(memoria->tabla_de_paginas, file_tag);
 
@@ -422,5 +535,33 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             //agregar la nueva primera
             //agregarla en la memoria en el bloque correspondiente 
             //y en el bitmap
+    }
+}
+
+int algoritmo_clock_mejorado(t_memoria_interna* memoria) {
+    int total_marcos = memoria->tamanio_memoria / memoria->tam_pagina;
+    int vueltas = 0;
+    
+    while (1) {
+        t_entrada_pagina* pagina_actual = list_get(memoria->paginasOrdenadas, memoria->puntero_clock);
+
+        // Clase 0: R=0, M=0
+        if (!pagina_actual->bit_uso && !pagina_actual->bit_modificado) {
+            return memoria->puntero_clock;
+        }
+
+        // Clase 1: R=0, M=1 (marcar para posible víctima si no hay mejores)
+        if (!pagina_actual->bit_uso && pagina_actual->bit_modificado) {
+            // si después de recorrer una vuelta completa no hay (0,0), devolvemos esta
+            if (vueltas > total_marcos)
+                return memoria->puntero_clock;
+        }
+
+        // Clase 2 o 3: R=1 → limpiar bit_uso y seguir
+        pagina_actual->bit_uso = false;
+
+        // avanzar puntero circularmente
+        memoria->puntero_clock = (memoria->puntero_clock + 1) % total_marcos;
+        vueltas++;
     }
 }

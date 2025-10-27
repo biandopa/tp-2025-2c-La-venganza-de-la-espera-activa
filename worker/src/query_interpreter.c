@@ -260,6 +260,8 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     int pagina_inicial = direccion / memoria->tam_pagina;
     int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
     int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
+    char buffer[512];
+
 
     for (int i = 0; i < cantidad_paginas; i++) {
 
@@ -345,7 +347,7 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
 
         if( paginas_presentes_en_tabla(memoria, file_tag, pagina_inicial)){ 
 
-            if (leer_de_memoria(memoria, file_tag, pagina, buffer, query_id, estado->logger) != 0) {
+            if (leer_de_memoria(memoria, file_tag, pagina_inicial, buffer, tamanio,query_id, estado->logger) != 0) {
                 log_error(estado->logger, "Error al leer de memoria interna");
                 return -1;
             }
