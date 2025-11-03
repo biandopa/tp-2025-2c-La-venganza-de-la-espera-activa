@@ -292,7 +292,61 @@ int algoritmo_clock_mejorado(t_memoria_interna* memoria) {
         vueltas++;
     }
 }
+/* Otra version del Clock Mejorado 
+int algoritmo_clock_mejoradoV2(t_memoria_interna* memoria) {
+    int total_marcos = memoria->tamanio_memoria / memoria->tam_pagina;
+    
+    // Primera vuelta: buscar (U=0, M=0)
+    int inicio = memoria->puntero_clock;
+    for (int i = 0; i < total_marcos; i++) {
+        int pos = (inicio + i) % total_marcos;
+        t_entrada_pagina* pagina = list_get(memoria->paginasOrdenadas, pos);
+        
+        if (!pagina->bit_uso && !pagina->bit_modificado) {
+            memoria->puntero_clock = pos;
+            return pos;
+        }
+    }
 
+    // Segunda vuelta: buscar (U=0, M=1) y limpiar bits de uso
+    for (int i = 0; i < total_marcos; i++) {
+        int pos = (inicio + i) % total_marcos;
+        t_entrada_pagina* pagina = list_get(memoria->paginasOrdenadas, pos);
+        
+        if (!pagina->bit_uso && pagina->bit_modificado) {
+            memoria->puntero_clock = pos;
+            return pos;
+        }
+        pagina->bit_uso = false;  // Limpiar bit de uso
+    }
+
+    // Tercera vuelta: buscar nuevamente (U=0, M=0)
+    for (int i = 0; i < total_marcos; i++) {
+        int pos = (inicio + i) % total_marcos;
+        t_entrada_pagina* pagina = list_get(memoria->paginasOrdenadas, pos);
+        
+        if (!pagina->bit_uso && !pagina->bit_modificado) {
+            memoria->puntero_clock = pos;
+            return pos;
+        }
+    }
+
+    // Cuarta vuelta: buscar nuevamente (U=0, M=1)
+    for (int i = 0; i < total_marcos; i++) {
+        int pos = (inicio + i) % total_marcos;
+        t_entrada_pagina* pagina = list_get(memoria->paginasOrdenadas, pos);
+        
+        if (!pagina->bit_uso && pagina->bit_modificado) {
+            memoria->puntero_clock = pos;
+            return pos;
+        }
+    }
+
+    // Si llegamos aquí, tomamos la primera página
+    memoria->puntero_clock = (memoria->puntero_clock + 1) % total_marcos;
+    return memoria->puntero_clock;
+}
+*/
 int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, const int query_id, t_log* logger, char* valor_leido) {
 
     //checkear si es LRU o Clock
