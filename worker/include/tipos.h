@@ -74,12 +74,18 @@ typedef struct {
     bool* bitmap_libres;
     t_dictionary* tabla_de_paginas;
     int tam_pagina;
+
+    int tamanio_memoria;
+    char* algoritmo;            //algoritmo de ordenamiento
+    t_list* paginasOrdenadas;   // Lista de t_entrada_pagina*
+    int puntero_clock;          // posición actual del puntero del reloj
 } t_memoria_interna;
 
 typedef struct {
     int numero_pagina;    // número de página lógica (dentro del archivo)
     int bloque;           // número de marco (posición en memoria física)
-    bool modificada;      // true si la página fue modificada desde el último FLUSH
+    bool bit_modificado;   // 0  no modificado // 1 modificado
+    bool bit_uso;          // 0  no modificado // 1 modificado
 } t_entrada_pagina;
 
 
