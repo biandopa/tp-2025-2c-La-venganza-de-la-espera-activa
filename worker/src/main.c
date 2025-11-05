@@ -37,6 +37,7 @@ int main(const int argc, char* argv[]) {
     const int tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
     const int tam_pagina = config_get_int_value(config, "TAM_PAGINA");
     const int retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
+    const char* algoritmo_reemplazo = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
 
     // Logger
     t_log* logger = log_create("worker.log", "WORKER", 1, log_level_from_string(log_level));
