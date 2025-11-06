@@ -47,6 +47,14 @@ char* obtener_estado_query(const t_query* query);
 /**
  * @brief Busca una query por su ID
  * @param estado Estado del Master
+ * @param query_id ID de la query a buscar
+ * @return Puntero a la query encontrada, o NULL si no existe
+ */
+t_query* buscar_query_por_id(int query_id, t_master_estado* estado);
+
+/**
+ * @brief Busca una query por su ID
+ * @param estado Estado del Master
  * @param query
  * @param query_id ID de la query a buscar
  * @param mensaje

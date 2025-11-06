@@ -142,10 +142,10 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
     // 3. Escribir datos en los marcos correspondientes
     // 4. Marcar páginas como modificadas
 
-    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
     if (tabla == NULL)
     {
-        printf("No se encontró el file_tag: %s\n", file_tag);
+        log_error(logger, "No se encontró el file_tag: %s\n", file_tag);
         return -1;
     }
 
@@ -273,9 +273,9 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     snprintf(buffer, pagina, "STUB_DATA");
 
     // Log obligatorio - Lectura Memoria
-    /*log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s",
-             query_id, direccion, tamanio, buffer);*/
-
+    log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
+             query_id, direccion, tamanio, buffer);
+    
     return 0; // Retornar OK temporalmente
 }
 
@@ -410,7 +410,7 @@ static void remover_en_tabla(char* key, void* value)
 void remover_victima_de_tablas(t_memoria_interna* memoria, t_entrada_pagina* victima)
 {
     numero_pagina_a_remover = victima->numero_pagina;
-    
+
     // Iterar sobre todas las tablas de páginas para encontrar y remover la víctima
     dictionary_iterator(memoria->tabla_de_paginas, remover_en_tabla);
 }
@@ -591,7 +591,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
                     break;
                 }
             }
-            
+
             // Obtener o crear la tabla de páginas para el file_tag actual
             t_tabla_paginas* tabla;
             if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
@@ -605,7 +605,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             {
                 tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
             }
-            
+
             t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));
             nueva->numero_pagina = pagina;
             nueva->bloque = bloque_libre;
@@ -625,7 +625,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             free(victima);
         }
     }
-    
+
     return 0; // Retorno exitoso
 }
 
@@ -805,7 +805,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
                     break;
                 }
             }
-            
+
             // Obtener o crear la tabla de páginas para el file_tag actual
             t_tabla_paginas* tabla;
             if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
@@ -819,7 +819,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             {
                 tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
             }
-            
+
             t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));
             nueva->numero_pagina = pagina;
             nueva->bloque = bloque_libre;
@@ -839,6 +839,6 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             free(victima);
         }
     }
-    
+
     return 0; // Retorno exitoso
 }

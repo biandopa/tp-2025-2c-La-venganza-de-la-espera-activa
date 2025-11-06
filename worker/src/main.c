@@ -2,6 +2,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
+#include <sys/select.h>
+#include <sys/socket.h>
 #include <commons/config.h>
 #include <commons/log.h>
 #include "../include/build.h"
@@ -94,6 +97,25 @@ int main(const int argc, char* argv[]) {
             break;
         }
 
+        // Verificar si es un mensaje de desalojo antes de iniciar ejecución
+        // (esto solo ocurriría si llega un desalojo antes de que el Worker empiece a ejecutar)
+        if (mensaje_recibido.es_desalojo == 1) {
+            log_debug(logger, "## Query %d: Recibido mensaje de DESALOJO del Master antes de ejecutar", mensaje_recibido.query_id);
+            
+            t_mensaje_resultado_worker respuesta_desalojo = {
+                .query_id = mensaje_recibido.query_id,
+                .pc = mensaje_recibido.pc
+            };
+            strncpy(respuesta_desalojo.estado, "DESALOJADO", sizeof(respuesta_desalojo.estado) - 1);
+            snprintf(respuesta_desalojo.resultado, sizeof(respuesta_desalojo.resultado), "%d", mensaje_recibido.pc);
+            
+            if (enviar_resultado_a_master(estado->conexion_master, &respuesta_desalojo, logger) != 0) {
+                log_error(logger, "Error al enviar respuesta de desalojo al Master");
+            }
+            
+            continue;
+        }
+        
         // Log obligatorio - Recepción de Query
         log_info(logger, "## Query %d: Se recibe la Query. El path de operaciones es: %s", 
                  mensaje_recibido.query_id, mensaje_recibido.path_query);
@@ -120,34 +142,77 @@ int main(const int argc, char* argv[]) {
                     "Error al obtener instrucciones: %.200s", mensaje_recibido.path_query);
             enviar_resultado_a_master(estado->conexion_master, &resultado_error, logger);
             
+            pthread_mutex_destroy(&query->mutex_interrupcion);
             free(query->archivo_query);
-            free((void*)query);
+            free(query);
             continue;
+        }
+
+        // Crear thread listener para detectar desalojos durante la ejecución
+        t_listener_args* listener_args = malloc(sizeof(t_listener_args));
+        if (listener_args != NULL) {
+            listener_args->conexion = estado->conexion_master;
+            listener_args->query_actual = query;
+            listener_args->logger = logger;
+            listener_args->estado = estado;
+            
+            pthread_t listener_thread;
+            pthread_attr_t attr_listener;
+            pthread_attr_init(&attr_listener);
+            pthread_attr_setdetachstate(&attr_listener, PTHREAD_CREATE_DETACHED);
+            
+            if (pthread_create(&listener_thread, &attr_listener, listener_desalojos_master, listener_args) != 0) {
+                log_error(logger, "Error al crear thread listener para Query %d", mensaje_recibido.query_id);
+                free(listener_args);
+                listener_args = NULL;
+            } else {
+                log_debug(logger, "Thread listener creado para Query %d", mensaje_recibido.query_id);
+            }
+            
+            pthread_attr_destroy(&attr_listener);
+        } else {
+            log_error(logger, "Error al asignar memoria para argumentos del thread listener");
         }
 
         const int resultado_ejecucion = ejecutar_query(estado, query, instrucciones);
         
-        // Preparar mensaje de resultado para el Master
-        t_mensaje_resultado_worker msg_resultado = {
-            .query_id = mensaje_recibido.query_id,
-            .pc = query->pc
-        };
-
-        if (resultado_ejecucion != 0) {
+        // El thread listener está detached y terminará automáticamente cuando:
+        // 1. Detecte un desalojo (ya procesado)
+        // 2. El proceso termine (el sistema lo limpia)
+        // No necesitamos sincronización adicional
+        
+        // Verificar tipo de resultado
+        if (resultado_ejecucion == -2) {
+            // Query interrumpida por desalojo - el listener ya envió la respuesta
+            log_info(logger, "## Query %d interrumpida por desalojo", mensaje_recibido.query_id);
+        } else if (resultado_ejecucion != 0) {
+            // Error en la ejecución
             log_error(logger, "Error al ejecutar la query %d", mensaje_recibido.query_id);
+            
+            t_mensaje_resultado_worker msg_resultado = {
+                .query_id = mensaje_recibido.query_id,
+                .pc = query->pc
+            };
             strncpy(msg_resultado.estado, "ERROR", sizeof(msg_resultado.estado) - 1);
-            snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
-                    "Error en la ejecución de la query");
+            
+            // Usar el mensaje de error específico del Storage si está disponible
+            if (strlen(estado->ultimo_error) > 0) {
+                snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
+                        "%s", estado->ultimo_error);
+                // Limpiar el buffer de error para la próxima query
+                estado->ultimo_error[0] = '\0';
+            } else {
+                snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
+                        "Error en la ejecución de la query");
+            }
+            
+            // Enviar resultado de error al Master
+            if (enviar_resultado_a_master(estado->conexion_master, &msg_resultado, logger) != 0) {
+                log_error(logger, "Error al enviar resultado de error al Master para Query %d", mensaje_recibido.query_id);
+            }
         } else {
+            // Query finalizada exitosamente
             log_debug(logger, "## Query %d finalizada exitosamente", mensaje_recibido.query_id);
-            strncpy(msg_resultado.estado, "OK", sizeof(msg_resultado.estado) - 1);
-            snprintf(msg_resultado.resultado, sizeof(msg_resultado.resultado), 
-                    "Query ejecutada correctamente");
-        }
-
-        // Enviar resultado al Master
-        if (enviar_resultado_a_master(estado->conexion_master, &msg_resultado, logger) != 0) {
-            log_error(logger, "Error al enviar resultado de Query %d al Master", mensaje_recibido.query_id);
         }
 
         // Liberar instrucciones
@@ -155,6 +220,9 @@ int main(const int argc, char* argv[]) {
             free(instrucciones[i]);
         }
         free(instrucciones);
+        
+        // Destruir mutex y liberar query
+        pthread_mutex_destroy(&query->mutex_interrupcion);
         free(query->archivo_query);
         free((void*)query);
     }

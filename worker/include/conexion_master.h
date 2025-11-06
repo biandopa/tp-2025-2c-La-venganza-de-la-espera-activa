@@ -11,7 +11,8 @@
  * @param logger Logger para registrar información
  * @return Puntero a la conexión establecida, o NULL en caso de error
  */
-t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_master, const char* worker_id, t_log* logger);
+t_conexion_master* conectar_a_master(const char* ip_master, const char* puerto_master, const char* worker_id,
+                                     t_log* logger);
 
 /**
  * @brief Cierra la conexión con el Master
@@ -47,5 +48,12 @@ int recibir_mensaje_de_master(int socket_fd, t_mensaje_de_master* mensaje, t_log
  * @return 0 si fue exitoso, -1 en caso de error
  */
 int enviar_resultado_a_master(t_conexion_master* conexion, t_mensaje_resultado_worker* resultado, t_log* logger);
+
+/**
+ * @brief Listener para detectar desalojos del Master
+ * @param arg Puntero a los argumentos del listener
+ * @return NULL
+ */
+void* listener_desalojos_master(void* arg);
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_CONEXION_MASTER_H

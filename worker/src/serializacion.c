@@ -126,6 +126,9 @@ t_mensaje_de_master* deserializar_mensaje_de_master(t_buffer* buffer) {
     mensaje->path_query[sizeof(mensaje->path_query) - 1] = '\0';
     free(path_query);
 
+    // Deserializar es_desalojo
+    mensaje->es_desalojo = (int)buffer_read_uint32(buffer);
+
     return mensaje;
 }
 

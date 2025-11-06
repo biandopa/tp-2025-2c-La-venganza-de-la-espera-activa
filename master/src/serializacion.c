@@ -272,10 +272,11 @@ t_buffer* serializar_resultado_worker(const t_mensaje_worker* mensaje) {
         return NULL;
     }
 
-    // Calcular tamaño: int + string1 + string2
+    // Calcular tamaño: int + int + string1 + string2
     uint32_t estado_len = strlen(mensaje->estado);
     uint32_t resultado_len = strlen(mensaje->resultado);
     uint32_t buffer_size = sizeof(uint32_t) +                      // id_query
+                           sizeof(uint32_t) +                      // pc
                            (sizeof(uint32_t) + estado_len) +       // estado
                            (sizeof(uint32_t) + resultado_len);     // resultado
 
@@ -287,6 +288,7 @@ t_buffer* serializar_resultado_worker(const t_mensaje_worker* mensaje) {
 
     // Serializar campo por campo
     if (buffer_add_uint32(buffer, (uint32_t)mensaje->id_query) != 0 ||
+        buffer_add_uint32(buffer, (uint32_t)mensaje->pc) != 0 ||
         buffer_add_string(buffer, mensaje->estado) != 0 ||
         buffer_add_string(buffer, mensaje->resultado) != 0) {
         buffer_destroy(buffer);
@@ -308,8 +310,9 @@ t_mensaje_worker* deserializar_resultado_worker(t_buffer* buffer) {
         return NULL;
     }
 
-    // Deserializar id_query
+    // Deserializar id_query y pc
     mensaje->id_query = (int)buffer_read_uint32(buffer);
+    mensaje->pc = (int)buffer_read_uint32(buffer);
 
     // Deserializar estado
     char* estado = buffer_read_string(buffer);
@@ -373,13 +376,14 @@ t_buffer* serializar_mensaje_a_worker(const t_mensaje_a_worker* mensaje) {
         return NULL;
     }
 
-    // Calcular tamaño: string1 + int + int + string2
+    // Calcular tamaño: string1 + int + int + string2 + int(es_desalojo)
     uint32_t worker_id_len = strlen(mensaje->worker_id);
     uint32_t path_len = strlen(mensaje->path_query);
     uint32_t buffer_size = (sizeof(uint32_t) + worker_id_len) +    // worker_id
                            sizeof(uint32_t) +                        // query_id
                            sizeof(uint32_t) +                        // pc
-                           (sizeof(uint32_t) + path_len);            // path_query
+                           (sizeof(uint32_t) + path_len) +           // path_query
+                           sizeof(uint32_t);                         // es_desalojo
 
     // Crear buffer
     t_buffer* buffer = buffer_create(buffer_size);
@@ -391,7 +395,8 @@ t_buffer* serializar_mensaje_a_worker(const t_mensaje_a_worker* mensaje) {
     if (buffer_add_string(buffer, mensaje->worker_id) != 0 ||
         buffer_add_uint32(buffer, (uint32_t)mensaje->query_id) != 0 ||
         buffer_add_uint32(buffer, (uint32_t)mensaje->pc) != 0 ||
-        buffer_add_string(buffer, mensaje->path_query) != 0) {
+        buffer_add_string(buffer, mensaje->path_query) != 0 ||
+        buffer_add_uint32(buffer, (uint32_t)mensaje->es_desalojo) != 0) {
         buffer_destroy(buffer);
         return NULL;
     }
