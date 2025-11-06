@@ -119,6 +119,9 @@ struct t_worker_estado {
     int tam_pagina;
     char path_queries[256];
     int retardo_memoria; // en milisegundos
+    
+    // Error handling
+    char ultimo_error[256];  // Último mensaje de error del Storage
 };
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H

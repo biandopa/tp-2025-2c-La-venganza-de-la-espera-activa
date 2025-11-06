@@ -114,14 +114,23 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         {
             t_creacion_file file = crear_file(solicitud, estado);
 
-            // Log obligatorio
-            log_info(estado->logger, "##%d - File Creado %s:%s",
-                     solicitud->query_id, file.nombre_archivo, file.tag_inicial);
+            // Si hay error, enviar mensaje de error
+            if (file.error_code != NINGUN_ERROR)
+            {
+                snprintf(respuesta, sizeof(respuesta), "ERROR|%s", file.error_msg);
+                resultado = -1;
+            }
+            else
+            {
+                // Log obligatorio
+                log_info(estado->logger, "##%d - File Creado %s:%s",
+                         solicitud->query_id, file.nombre_archivo, file.tag_inicial);
 
-            snprintf(respuesta, sizeof(respuesta),
-                     "CREATE|archivo:%s|tag:%s|estado:%s|bloques_asignados:%d",
-                     file.nombre_archivo, file.tag_inicial, file.estado, file.bloques_asignados);
-            log_debug(estado->logger, "Respuesta CREATE generada: %s", respuesta);
+                snprintf(respuesta, sizeof(respuesta),
+                         "CREATE|archivo:%s|tag:%s|estado:%s|bloques_asignados:%d",
+                         file.nombre_archivo, file.tag_inicial, file.estado, file.bloques_asignados);
+                log_debug(estado->logger, "Respuesta CREATE generada: %s", respuesta);
+            }
             break;
         }
 
@@ -129,14 +138,24 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         {
             t_truncado_file file = truncar_file(solicitud, estado);
 
-            // Log obligatorio
-            log_info(estado->logger, "##%d - File Truncado %s:%s - Tamaño: %d",
-                     solicitud->query_id, file.nombre_archivo, file.tag, file.nuevo_tamanio);
+            // Si hay error, enviar mensaje de error
+            if (file.error_code != NINGUN_ERROR)
+            {
+                snprintf(respuesta, sizeof(respuesta), "ERROR|%s", file.error_msg);
+                resultado = -1;
+            }
+            else
+            {
+                // Log obligatorio
+                log_info(estado->logger, "##%d - File Truncado %s:%s - Tamaño: %d",
+                         solicitud->query_id, file.nombre_archivo, file.tag, file.nuevo_tamanio);
 
-            snprintf(respuesta, sizeof(respuesta),
-                     "TRUNCATED|archivo:%s|tag:%s|nuevo_tamanio:%d|bloques_asignados:%d|bloques_liberados:%d|exito:%d",
-                     file.nombre_archivo, file.tag, file.nuevo_tamanio, file.bloques_asignados, file.bloques_liberados,
-                     file.exito);
+                snprintf(respuesta, sizeof(respuesta),
+                         "TRUNCATED|archivo:%s|tag:%s|nuevo_tamanio:%d|bloques_asignados:%d|bloques_liberados:%d|exito:%d",
+                         file.nombre_archivo, file.tag, file.nuevo_tamanio, file.bloques_asignados,
+                         file.bloques_liberados,
+                         file.exito);
+            }
             break;
         }
 
@@ -144,13 +163,22 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         {
             t_escritura_bloque file = escribir_bloque(solicitud, estado);
 
-            // Log obligatorio
-            log_info(estado->logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d",
-                     solicitud->query_id, file.nombre_archivo, file.tag, file.numero_bloque);
+            // Si hay error, enviar mensaje de error
+            if (file.error_code != NINGUN_ERROR)
+            {
+                snprintf(respuesta, sizeof(respuesta), "ERROR|%s", file.error_msg);
+                resultado = -1;
+            }
+            else
+            {
+                // Log obligatorio
+                log_info(estado->logger, "##%d - Bloque Lógico Escrito %s:%s - Número de Bloque: %d",
+                         solicitud->query_id, file.nombre_archivo, file.tag, file.numero_bloque);
 
-            snprintf(respuesta, sizeof(respuesta),
-                     "WRITE|archivo:%s|tag:%s|bloque:%d|exito:%d",
-                     file.nombre_archivo, file.tag, file.numero_bloque, file.exito);
+                snprintf(respuesta, sizeof(respuesta),
+                         "WRITE|archivo:%s|tag:%s|bloque:%d|exito:%d",
+                         file.nombre_archivo, file.tag, file.numero_bloque, file.exito);
+            }
             break;
         }
 
@@ -192,13 +220,22 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         {
             t_commit_file file = commit_file(solicitud, estado);
 
-            // Log obligatorio
-            log_info(estado->logger, "##%d - Commit de File:Tag %s:%s",
-                     solicitud->query_id, file.nombre_archivo, file.tag);
+            // Si hay error, enviar mensaje de error
+            if (file.error_code != NINGUN_ERROR)
+            {
+                snprintf(respuesta, sizeof(respuesta), "ERROR|%s", file.error_msg);
+                resultado = -1;
+            }
+            else
+            {
+                // Log obligatorio
+                log_info(estado->logger, "##%d - Commit de File:Tag %s:%s",
+                         solicitud->query_id, file.nombre_archivo, file.tag);
 
-            snprintf(respuesta, sizeof(respuesta),
-                     "COMMITED|archivo:%s|tag:%s|estado:%s|deduplicados:%d|exito:%d",
-                     file.nombre_archivo, file.tag, file.estado, file.bloques_deduplicados, file.exito);
+                snprintf(respuesta, sizeof(respuesta),
+                         "COMMITED|archivo:%s|tag:%s|estado:%s|deduplicados:%d|exito:%d",
+                         file.nombre_archivo, file.tag, file.estado, file.bloques_deduplicados, file.exito);
+            }
             break;
         }
 
@@ -206,13 +243,22 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         {
             t_lectura_bloque file = leer_bloque(solicitud, estado);
 
-            // Log obligatorio
-            log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d",
-                     solicitud->query_id, file.nombre_archivo, file.tag, file.numero_bloque);
+            // Si hay error, enviar mensaje de error
+            if (file.error_code != NINGUN_ERROR)
+            {
+                snprintf(respuesta, sizeof(respuesta), "ERROR|%s", file.error_msg);
+                resultado = -1;
+            }
+            else
+            {
+                // Log obligatorio
+                log_info(estado->logger, "##%d - Bloque Lógico Leído %s:%s - Número de Bloque: %d",
+                         solicitud->query_id, file.nombre_archivo, file.tag, file.numero_bloque);
 
-            snprintf(respuesta, sizeof(respuesta),
-                     "READ|archivo:%s|tag:%s|bloque:%d|contenido:%s|exito:%d",
-                     file.nombre_archivo, file.tag, file.numero_bloque, file.contenido, file.exito);
+                snprintf(respuesta, sizeof(respuesta),
+                         "READ|archivo:%s|tag:%s|bloque:%d|contenido:%s|exito:%d",
+                         file.nombre_archivo, file.tag, file.numero_bloque, file.contenido, file.exito);
+            }
             break;
         }
 
@@ -220,16 +266,25 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         {
             t_tag_file file = taggear_file(solicitud, estado);
 
-            // Log obligatorio (solo si fue exitoso)
-            if (file.exito)
+            // Si hay error, enviar mensaje de error
+            if (file.error_code != NINGUN_ERROR)
             {
-                log_info(estado->logger, "##%d - Tag creado %s:%s",
-                         solicitud->query_id, file.nombre_archivo, file.tag_destino);
+                snprintf(respuesta, sizeof(respuesta), "ERROR|%s", file.error_msg);
+                resultado = -1;
             }
+            else
+            {
+                // Log obligatorio (solo si fue exitoso)
+                if (file.exito)
+                {
+                    log_info(estado->logger, "##%d - Tag creado %s:%s",
+                             solicitud->query_id, file.nombre_archivo, file.tag_destino);
+                }
 
-            snprintf(respuesta, sizeof(respuesta),
-                     "TAGGED|archivo:%s|origen:%s|destino:%s|estado:%s|exito:%d",
-                     file.nombre_archivo, file.tag_origen, file.tag_destino, file.estado, file.exito);
+                snprintf(respuesta, sizeof(respuesta),
+                         "TAGGED|archivo:%s|origen:%s|destino:%s|estado:%s|exito:%d",
+                         file.nombre_archivo, file.tag_origen, file.tag_destino, file.estado, file.exito);
+            }
             break;
         }
 
@@ -237,16 +292,25 @@ int procesar_operacion_storage(t_solicitud_storage* solicitud, t_conexion_worker
         {
             t_eliminacion_tag file = eliminar_tag(solicitud, estado);
 
-            // Log obligatorio (solo si fue exitoso)
-            if (file.exito)
+            // Si hay error, enviar mensaje de error
+            if (file.error_code != NINGUN_ERROR)
             {
-                log_info(estado->logger, "##%d - Tag Eliminado %s:%s",
-                         solicitud->query_id, file.nombre_archivo, file.tag);
+                snprintf(respuesta, sizeof(respuesta), "ERROR|%s", file.error_msg);
+                resultado = -1;
             }
+            else
+            {
+                // Log obligatorio (solo si fue exitoso)
+                if (file.exito)
+                {
+                    log_info(estado->logger, "##%d - Tag Eliminado %s:%s",
+                             solicitud->query_id, file.nombre_archivo, file.tag);
+                }
 
-            snprintf(respuesta, sizeof(respuesta),
-                     "DELETE|archivo:%s|tag:%s|exito:%d",
-                     file.nombre_archivo, file.tag, file.exito);
+                snprintf(respuesta, sizeof(respuesta),
+                         "DELETE|archivo:%s|tag:%s|exito:%d",
+                         file.nombre_archivo, file.tag, file.exito);
+            }
             break;
         }
 
