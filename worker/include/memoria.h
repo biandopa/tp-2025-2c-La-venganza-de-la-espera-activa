@@ -20,7 +20,7 @@
  * @return Puntero a la estructura t_memoria_interna inicializada, o NULL en caso de error
  * @note La función termina el programa si falla la asignación de memoria
  */
-t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, t_log* logger);
+t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, const char* algoritmo_reemplazo, t_log* logger);
 
 /*
  * Obtiene una lista con todas las entradas de página (número de página y bloque)
@@ -55,7 +55,8 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag);
  * @return 0 si la escritura fue exitosa, -1 en caso de error (file_tag no existe, 
  *         páginas no presentes, direcciones inválidas, etc.)
  */
-int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, const char* datos, int tamanio, int query_id, t_log* logger);
+int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, const char* datos,
+                        int query_id, t_log* logger);
 
 /**
  * @brief Lee datos de la memoria interna utilizando el sistema de paginación
@@ -82,6 +83,13 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, int di
  *         páginas no presentes, direcciones inválidas, buffer insuficiente, etc.)
  * @note El buffer debe tener capacidad suficiente para almacenar 'tamanio' bytes
  */
-int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, char* buffer, int tamanio, int query_id, t_log* logger);
+int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, int direccion, char* buffer, int tamanio,
+                    int query_id, t_log* logger);
+
+/*
+*/
+bool paginas_presentes_en_tabla(const t_memoria_interna* mem, char* file_tag, const int pagina);
+
+void actualizar_LRU(t_memoria_interna* memoria, t_entrada_pagina* entrada);
 
 #endif /* MEMORIA_H_ */
