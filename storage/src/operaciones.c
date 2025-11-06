@@ -584,12 +584,18 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     int* pphys = list_get(meta->blocks, bloque_logico);
     int phys = *pphys;
 
-    // Contar referencias al bloque físico dentro de esta metadata (simplificado)
-    int referencias = 0;
-    for (int i = 0; i < list_size(meta->blocks); i++)
+    // Contar referencias globales al bloque físico usando st_nlink (cuenta hard links a nivel filesystem)
+    // Esto es necesario para detectar si el bloque está compartido por otros File:Tags
+    // (por ejemplo, después de TAG o COMMIT con deduplicación)
+    int referencias = contar_referencias_bloque(fs, phys, estado->logger);
+    if (referencias < 0)
     {
-        int* b = list_get(meta->blocks, i);
-        if (*b == phys) referencias++;
+        log_error(estado->logger, "##%d - WRITE error al contar referencias del bloque físico %d para %s:%s",
+                  solicitud->query_id, phys, res.nombre_archivo, res.tag);
+        pthread_mutex_unlock(&estado->mutex_file_system);
+        destruir_metadatos_archivo(meta);
+        res.exito = 0;
+        return res;
     }
 
     // Si es única referencia -> escribir directamente en el bloque físico
@@ -661,13 +667,9 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
                      solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, phys);
         }
 
-        // Si despues de esto el bloque viejo ya no tiene referencias internas, liberarlo
-        int referencias_after = 0;
-        for (int i = 0; i < list_size(meta->blocks); i++)
-        {
-            int* b = list_get(meta->blocks, i);
-            if (*b == phys) referencias_after++;
-        }
+        // Verificar si el bloque viejo quedó sin referencias después del COW
+        // Usamos contar_referencias_bloque() para detectar referencias globales (de otros File:Tags)
+        int referencias_after = contar_referencias_bloque(fs, phys, estado->logger);
         if (referencias_after == 0)
         {
             marcar_bloque_libre(fs, phys);
