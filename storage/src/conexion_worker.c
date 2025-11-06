@@ -118,6 +118,55 @@ void* manejar_conexion_worker(void* arg) {
 
     log_debug(estado->logger, "## Worker %s registrado exitosamente (FD: %d)", worker_id, cliente_fd);
     
+    // Enviar block_size al Worker como parte del handshake
+    const int block_size = estado->fs->superblock->block_size;
+    t_buffer* buffer_handshake = buffer_create(sizeof(uint32_t));
+    if (buffer_handshake == NULL) {
+        log_error(estado->logger, "Error al crear buffer para enviar block_size al Worker %s", worker_id);
+        nueva_conexion->activa = 0;
+        cerrar_socket(nueva_conexion->cliente_fd, estado->logger);
+        
+        // Remover conexión de la lista
+        pthread_mutex_lock(&estado->mutex_conexiones_worker);
+        for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
+            if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
+                list_remove(estado->conexiones_activas_worker, i);
+                break;
+            }
+        }
+        estado->worker_count--;
+        pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+        
+        free(nueva_conexion);
+        return (void*)-1;
+    }
+    
+    buffer_add_uint32(buffer_handshake, (uint32_t)block_size);
+    
+    if (enviar_buffer(cliente_fd, buffer_handshake, estado->logger) != 0) {
+        log_error(estado->logger, "Error al enviar block_size al Worker %s", worker_id);
+        buffer_destroy(buffer_handshake);
+        nueva_conexion->activa = 0;
+        cerrar_socket(nueva_conexion->cliente_fd, estado->logger);
+        
+        // Remover conexión de la lista
+        pthread_mutex_lock(&estado->mutex_conexiones_worker);
+        for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
+            if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
+                list_remove(estado->conexiones_activas_worker, i);
+                break;
+            }
+        }
+        estado->worker_count--;
+        pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+        
+        free(nueva_conexion);
+        return (void*)-1;
+    }
+    
+    buffer_destroy(buffer_handshake);
+    log_debug(estado->logger, "Block_size (%d bytes) enviado al Worker %s", block_size, worker_id);
+    
     // Iniciar el bucle de recepción de mensajes del Worker
     recibir_mensaje_worker(nueva_conexion, estado);
     

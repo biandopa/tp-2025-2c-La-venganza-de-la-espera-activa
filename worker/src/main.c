@@ -38,7 +38,6 @@ int main(const int argc, char* argv[]) {
     char* puerto_storage = config_get_string_value(config, "PUERTO_STORAGE");
     char* path_queries = config_get_string_value(config, "PATH_SCRIPTS");
     const int tam_memoria = config_get_int_value(config, "TAM_MEMORIA");
-    const int tam_pagina = config_get_int_value(config, "TAM_PAGINA");
     const int retardo_memoria = config_get_int_value(config, "RETARDO_MEMORIA");
     const char* algoritmo_reemplazo = config_get_string_value(config, "ALGORITMO_REEMPLAZO");
 
@@ -50,26 +49,32 @@ int main(const int argc, char* argv[]) {
         return EXIT_FAILURE;
     }
 
+    // Conectar al Storage primero para obtener el block_size
+    t_conexion_storage* conexion_storage = conectar_a_storage(ip_storage, puerto_storage, worker_id, logger);
+    if (conexion_storage == NULL) {
+        log_error(logger, "Error al conectar al Storage");
+        config_destroy(config);
+        log_destroy(logger);
+        return EXIT_FAILURE;
+    }
+
+    // Usar el block_size del Storage (obtenido durante el handshake)
+    const int tam_pagina = conexion_storage->block_size;
+
     // Inicializar estado del Worker
     t_worker_estado* estado = inicializar_worker_estado(logger, worker_id, tam_memoria, tam_pagina, path_queries, retardo_memoria);
     if (estado == NULL) {
         log_error(logger, "Error al inicializar estado del Worker");
+        cerrar_conexion_storage(conexion_storage, logger);
         config_destroy(config);
         log_destroy(logger);
         return EXIT_FAILURE;
     }
 
-    log_debug(logger, "## Worker %s iniciado - Memoria: %d bytes, Página: %d bytes", worker_id, tam_memoria, tam_pagina);
+    // Asignar la conexión al Storage al estado
+    estado->conexion_storage = conexion_storage;
 
-    // Conectar al Storage
-    estado->conexion_storage = conectar_a_storage(ip_storage, puerto_storage, worker_id, logger);
-    if (estado->conexion_storage == NULL) {
-        log_error(logger, "Error al conectar al Storage");
-        destruir_worker_estado(estado);
-        config_destroy(config);
-        log_destroy(logger);
-        return EXIT_FAILURE;
-    }
+    log_debug(logger, "## Worker %s iniciado - Memoria: %d bytes, Página: %d bytes (del Storage)", worker_id, tam_memoria, tam_pagina);
 
     // Conectar al Master
     estado->conexion_master = conectar_a_master(ip_master, puerto_master, worker_id, logger);

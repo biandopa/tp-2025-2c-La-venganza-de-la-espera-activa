@@ -52,6 +52,7 @@ struct t_conexion_storage {
     int storage_fd;
     char worker_id[16];
     int activa;              // 1 si la conexión está activa, 0 si se cerró
+    int block_size;          // Tamaño de bloque recibido del Storage durante handshake
 };
 
 // Estructura para gestionar la conexión con Master

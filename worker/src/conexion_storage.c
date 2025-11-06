@@ -1,4 +1,5 @@
 #include "../include/conexion_storage.h"
+#include <commons/log.h>
 #include <stdlib.h>
 #include <string.h>
 #include <arpa/inet.h>
@@ -31,6 +32,7 @@ t_conexion_storage* conectar_a_storage(char* ip_storage, char* puerto_storage, c
     strncpy(conexion->worker_id, worker_id, sizeof(conexion->worker_id) - 1);
     conexion->worker_id[sizeof(conexion->worker_id) - 1] = '\0';
     conexion->activa = 1;
+    conexion->block_size = 0; // Se inicializa en 0, luego se actualiza con el valor del Storage
 
     // Identificarse con el Storage enviando tipo de cliente
     if (enviar_tipo_cliente(storage_fd, NEW_WORKER, logger) != 0) {
@@ -63,6 +65,21 @@ t_conexion_storage* conectar_a_storage(char* ip_storage, char* puerto_storage, c
         return NULL;
     }
     log_debug(logger, "Worker_id enviado exitosamente al Storage (%zd bytes)", bytes_enviados);
+
+    // Recibir block_size del Storage como parte del handshake
+    t_buffer* buffer_handshake = recibir_buffer(storage_fd, logger);
+    if (buffer_handshake == NULL) {
+        log_error(logger, "Error al recibir block_size del Storage");
+        cerrar_socket(storage_fd, logger);
+        free(conexion);
+        return NULL;
+    }
+    
+    const uint32_t block_size_recibido = buffer_read_uint32(buffer_handshake);
+    conexion->block_size = (int)block_size_recibido;
+    buffer_destroy(buffer_handshake);
+    
+    log_debug(logger, "Block_size recibido del Storage: %d bytes", conexion->block_size);
 
     return conexion;
 }
