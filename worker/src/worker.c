@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <pthread.h>
 #include <commons/log.h>
 #include "../include/query_interpreter.h"
 
@@ -25,6 +26,10 @@ t_query_worker* crear_query_worker(const int pid, const int pc, const char* arch
     nueva_query->pc = pc;
     // malloc(strlen(pc) + 1);
     //strcpy(nueva_query->pc, pc);
+    
+    // Inicializar flag de interrupción y mutex
+    nueva_query->interrumpida = 0;
+    pthread_mutex_init(&nueva_query->mutex_interrupcion, NULL);
         
     return nueva_query;
 }

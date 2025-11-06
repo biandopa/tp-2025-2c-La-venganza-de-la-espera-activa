@@ -50,6 +50,8 @@ int main(const int argc, char* argv[]) {
     const char* mount_path = config_get_string_value(config, "PUNTO_MONTAJE");
     const int fs_size = config_get_int_value(config, "FS_SIZE");
     const int block_size = config_get_int_value(config, "BLOCK_SIZE");
+    const int retardo_operacion = config_get_int_value(config, "RETARDO_OPERACION");
+    const int retardo_acceso_bloque = config_get_int_value(config, "RETARDO_ACCESO_BLOQUE");
     const char* fresh_start_str = config_get_string_value(config, "FRESH_START");
 
     // Settear el valor como entero (1=TRUE, 0=FALSE)
@@ -79,6 +81,10 @@ int main(const int argc, char* argv[]) {
         log_destroy(logger);
         return EXIT_FAILURE;
     }
+
+    // Asignar retardos desde config al estado
+    estado->retardo_operacion = retardo_operacion;
+    estado->retardo_acceso_bloque = retardo_acceso_bloque;
 
     // Configurar manejo de señales para terminar adecuadamente el Storage
     estado_global = estado;

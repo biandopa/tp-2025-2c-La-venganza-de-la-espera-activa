@@ -1,6 +1,7 @@
 #ifndef LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H
 #define LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H
 
+#include <pthread.h>
 #include <commons/log.h>
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
@@ -17,6 +18,8 @@ typedef struct {
     int pid;
     char* archivo_query;
     int pc;
+    int interrumpida;           // Flag: 1 si recibió desalojo, 0 si continúa normal
+    pthread_mutex_t mutex_interrupcion; // Mutex para proteger acceso al flag
 } t_query_worker;
 
 /* -------------------------- Mensajes ---------------------------------- */
@@ -31,6 +34,7 @@ struct t_mensaje_de_master {
     int query_id;
     int pc;
     char path_query[256];
+    int es_desalojo; // 1 si es desalojo, 0 si es asignación normal
 };
 
 // Estructura para enviar resultado al Master después de ejecutar una query
@@ -48,6 +52,7 @@ struct t_conexion_storage {
     int storage_fd;
     char worker_id[16];
     int activa;              // 1 si la conexión está activa, 0 si se cerró
+    int block_size;          // Tamaño de bloque recibido del Storage durante handshake
 };
 
 // Estructura para gestionar la conexión con Master
@@ -70,13 +75,30 @@ typedef struct {
     bool* bitmap_libres;
     t_dictionary* tabla_de_paginas;
     int tam_pagina;
+
+    int tamanio_memoria;
+    char* algoritmo;            //algoritmo de ordenamiento
+    t_list* paginasOrdenadas;   // Lista de t_entrada_pagina*
+    int puntero_clock;          // posición actual del puntero del reloj
 } t_memoria_interna;
 
 typedef struct {
     int numero_pagina;    // número de página lógica (dentro del archivo)
     int bloque;           // número de marco (posición en memoria física)
+    bool bit_modificado;   // 0  no modificado // 1 modificado
+    bool bit_uso;          // 0  no modificado // 1 modificado
 } t_entrada_pagina;
 
+
+/* -------------------------- Thread Listener ---------------------------- */
+
+// Estructura para pasar argumentos al thread listener de desalojos
+typedef struct {
+    t_conexion_master* conexion;
+    t_query_worker* query_actual;
+    t_log* logger;
+    t_worker_estado* estado;  // Estado del worker para ejecutar FLUSHs
+} t_listener_args;
 
 /* -------------------------- Estado Global del Worker ---------------------------- */
 
@@ -98,6 +120,9 @@ struct t_worker_estado {
     int tam_pagina;
     char path_queries[256];
     int retardo_memoria; // en milisegundos
+    
+    // Error handling
+    char ultimo_error[256];  // Último mensaje de error del Storage
 };
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H

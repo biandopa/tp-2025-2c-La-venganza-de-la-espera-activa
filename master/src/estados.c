@@ -37,6 +37,11 @@ t_query* crear_query(const char* archivo_query, const int prioridad, const int c
     nueva_query->cliente_fd = cliente_fd; // Asociar con la conexión del Query Control
     nueva_query->pc = 0; // Inicializar PC en 0
     
+    // Inicializar mecanismos de sincronización
+    pthread_mutex_init(&nueva_query->mutex_finalizacion, NULL);
+    pthread_cond_init(&nueva_query->cond_finalizacion, NULL);
+    nueva_query->finalizada = 0;
+    
     return nueva_query;
 }
 
@@ -130,6 +135,9 @@ int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
         strncpy(mensaje_query.path_query, query->archivo_query, sizeof(mensaje_query.path_query) - 1);
         mensaje_query.path_query[sizeof(mensaje_query.path_query) - 1] = '\0';
         
+        // No es desalojo, es asignación normal
+        mensaje_query.es_desalojo = 0;
+        
         // Enviar mensaje serializado al worker
         const ssize_t bytes_enviados = enviar_query_a_worker(worker->cliente_fd, &mensaje_query, logger);
         
@@ -171,24 +179,27 @@ char* obtener_estado_query(const t_query* query) {
     return query->estado;
 }
 
-/*t_query* buscar_query_por_id(t_master_estado* estado, int query_id) {
+// Función auxiliar para buscar una query por su ID en las conexiones activas
+t_query* buscar_query_por_id(int query_id, t_master_estado* estado) {
     if (estado == NULL) {
         return NULL;
     }
     
-    pthread_mutex_lock(&estado->mutex_queries);
-    
-    for (int i = 0; i < list_size(estado->queries_activas); i++) {
-        t_query* query = list_get(estado->queries_activas, i);
-        if (query != NULL && query->id == query_id) {
-            pthread_mutex_unlock(&estado->mutex_queries);
+    // Buscar en conexiones de Query Control
+    pthread_mutex_lock(&estado->mutex_conexiones_query);
+    for (int i = 0; i < list_size(estado->conexiones_activas_query); i++) {
+        t_conexion_query_control* conexion = list_get(estado->conexiones_activas_query, i);
+        if (conexion != NULL && conexion->query_actual != NULL && 
+            conexion->query_actual->id == query_id) {
+            t_query* query = conexion->query_actual;
+            pthread_mutex_unlock(&estado->mutex_conexiones_query);
             return query;
         }
     }
+    pthread_mutex_unlock(&estado->mutex_conexiones_query);
     
-    pthread_mutex_unlock(&estado->mutex_queries);
     return NULL;
-}*/
+}
 
 int enviar_mensaje_a_query_control(t_master_estado* estado, t_query* query, const char* tipo, const char* archivo, const char* contenido) {
     if (estado == NULL || tipo == NULL || query == NULL) {
@@ -234,6 +245,10 @@ void enviar_resultado_a_query_control(int cliente_fd, t_log* logger, const char*
 
 void destruir_query(t_query* query) {
     if (query != NULL) {
+        // Destruir mecanismos de sincronización
+        pthread_mutex_destroy(&query->mutex_finalizacion);
+        pthread_cond_destroy(&query->cond_finalizacion);
+        
         free(query->archivo_query);
         free(query->estado);
         free(query);
