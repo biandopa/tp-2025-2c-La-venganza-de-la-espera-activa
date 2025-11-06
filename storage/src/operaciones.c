@@ -515,8 +515,8 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
     {
         log_error(estado ? estado->logger : NULL, "WRITE: estado o fs nulo");
         res.exito = 0;
-        res.error_code = ERROR_FILE_TAG_INEXISTENTE;
-        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
+        res.error_code = ERROR_INTERNO;
+        snprintf(res.error_msg, sizeof(res.error_msg), "ERROR: Fallo interno al escribir File:Tag");
         return res;
     }
 
