@@ -171,7 +171,8 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
     if (bloques_nuevos > bloques_viejos)
     {
         int faltan = bloques_nuevos - bloques_viejos;
-        // Al incrementar el tamaño, todos los bloques lógicos nuevosdeben apuntar inicialmente al bloque físico 0
+        // Al incrementar el tamaño, todos los bloques lógicos nuevos deben apuntar inicialmente al bloque físico 0
+        int bloque_inicial = bloques_viejos; // Índice del primer bloque lógico nuevo
         for (int i = 0; i < faltan; i++)
         {
             // Agregar bloque 0 a la metadata (todos los nuevos bloques apuntan a bloque 0)
@@ -179,6 +180,11 @@ t_truncado_file truncar_file(const t_solicitud_storage* solicitud, t_storage_est
             *pblock = 0;
             list_add(meta->blocks, pblock);
             res.bloques_asignados++;
+            
+            // Log obligatorio: Hard Link Agregado (se creará después al llamar crear_hard_links_logicos)
+            // Lo logueamos aquí para tener el query_id
+            log_info(estado->logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico 0",
+                     solicitud->query_id, res.nombre_archivo, res.tag, bloque_inicial + i);
         }
         meta->tamaño = res.nuevo_tamanio;
     }
@@ -306,7 +312,7 @@ t_tag_file taggear_file(const t_solicitud_storage* solicitud, t_storage_estado* 
     }
 
     // Copiar directorio completo del tag origen al destino
-    if (copiar_tag_completo(fs, result.nombre_archivo, result.tag_origen, result.tag_destino, logger) != 0)
+    if (copiar_tag_completo(fs, result.nombre_archivo, result.tag_origen, result.tag_destino, solicitud->query_id, logger) != 0)
     {
         log_error(logger, "Error al copiar tag completo: %s:%s -> %s:%s",
                   result.nombre_archivo, result.tag_origen, result.nombre_archivo, result.tag_destino);
@@ -428,12 +434,17 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_storage_estado
                 log_error(logger, "Error al eliminar hard link: %s", logical_path);
                 continue;
             }
+            
+            // Log obligatorio: Hard Link Eliminado
+            log_info(logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
+                     solicitud->query_id, result.nombre_archivo, result.tag, i, bloque_fisico_anterior);
 
             // Si era la única referencia, marcar el bloque como libre
             if (referencias == 1)
             {
                 marcar_bloque_libre(fs, *bloque_fisico_actual);
-                log_debug(logger, "Bloque físico %d liberado tras deduplicación", *bloque_fisico_actual);
+                log_info(logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d",
+                         solicitud->query_id, bloque_fisico_anterior);
             }
 
             // Crear hard link al bloque físico pre-existente
@@ -447,6 +458,10 @@ t_commit_file commit_file(const t_solicitud_storage* solicitud, t_storage_estado
                           physical_path, logical_path);
                 continue;
             }
+            
+            // Log obligatorio: Hard Link Agregado
+            log_info(logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
+                     solicitud->query_id, result.nombre_archivo, result.tag, i, bloque_existente);
 
             // Actualizar metadata con el nuevo bloque físico
             *bloque_fisico_actual = bloque_existente;
