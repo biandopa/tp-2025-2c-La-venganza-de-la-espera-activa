@@ -308,7 +308,7 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
 
     char* nombre_archivo = strtok(file_tag_copia, ":");
-    char* tag = strtok(NULL, ":");    char* tag_origen = strtok(NULL, ":");
+    char* tag_origen = strtok(NULL, ":");
 
     if (file_tag == NULL || direccion_str == NULL || contenido == NULL) {
         log_error(estado->logger, "WRITE: Faltan parámetros file:tag dirección contenido");
@@ -360,7 +360,11 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
                 .tamanio = 10
             };
 
-            const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_WRITE, &params, estado->logger, "WRITE");
+            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_WRITE, &params, estado->logger, "WRITE", 
+                                              estado->ultimo_error, sizeof(estado->ultimo_error)) != 0) {
+                log_error(estado->logger, "Error al ejecutar WRITE en Storage: %s", estado->ultimo_error);
+                return -1;
+            }
             //cargarla en memoria interna aca
             //cargar_escritura_en_memoria()
         }
@@ -395,7 +399,7 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
 
     char* nombre_archivo = strtok(file_tag_copia, ":");
-    char* tag = strtok(NULL, ":");    char* tag_origen = strtok(NULL, ":");
+    char* tag_origen = strtok(NULL, ":");
 
     // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
     // Si faltan páginas:
@@ -440,7 +444,11 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
                 .tamanio = tamanio
             };
 
-            const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ");
+            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
+                                              estado->ultimo_error, sizeof(estado->ultimo_error)) != 0) {
+                log_error(estado->logger, "Error al ejecutar READ en Storage: %s", estado->ultimo_error);
+                return -1;
+            }
             //cargarla en memoria interna aca
             //cargar_lectura_en_memoria()
         }

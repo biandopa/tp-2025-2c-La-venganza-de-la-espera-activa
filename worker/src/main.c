@@ -62,7 +62,7 @@ int main(const int argc, char* argv[]) {
     const int tam_pagina = conexion_storage->block_size;
 
     // Inicializar estado del Worker
-    t_worker_estado* estado = inicializar_worker_estado(logger, worker_id, tam_memoria, tam_pagina, path_queries, retardo_memoria);
+    t_worker_estado* estado = inicializar_worker_estado(logger, worker_id, tam_memoria, tam_pagina, path_queries, retardo_memoria, algoritmo_reemplazo);
     if (estado == NULL) {
         log_error(logger, "Error al inicializar estado del Worker");
         cerrar_conexion_storage(conexion_storage, logger);

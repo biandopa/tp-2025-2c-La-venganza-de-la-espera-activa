@@ -4,7 +4,8 @@
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
 
-t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pagina, t_log* logger)
+t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pagina, const char* algoritmo_reemplazo,
+                                         t_log* logger)
 {
     if (tam_memoria <= 0 || tam_pagina <= 0)
     {
@@ -44,8 +45,8 @@ t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pa
         return NULL;
     }
 
-    // Test LRU (BORRAR DESPUES)
-    memoria->algoritmo = strdup("LRU");
+    // Inicializar algoritmo de reemplazo desde configuración
+    memoria->algoritmo = strdup(algoritmo_reemplazo);
 
     // Crear bitmap para rastrear páginas libres/ocupadas
     // true = libre, false = ocupada
@@ -200,6 +201,9 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 
     log_warning(logger, "STUB: escribir_en_memoria - Implementación pendiente para %s en dirección %d", file_tag,
                 direccion);
+
+    free(buffer);
+
     return 0; // Retornar OK temporalmente
 }
 
@@ -220,7 +224,7 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     // 4. Copiar al buffer de salida
 
 
-    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
     if (tabla == NULL)
     {
         printf("No se encontró el file_tag: %s\n", file_tag);
@@ -249,9 +253,10 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     // 3. Obtener el bloque físico
     int bloque = entrada_encontrada->bloque;
 
-    // 4. Calcular la dirección en memoria
+    // 4. Calcular la dirección física en memoria
+    int direccion = bloque * memoria->tam_pagina;
 
-    void* origen = memoria->memoria + (bloque * memoria->tam_pagina);
+    void* origen = memoria->memoria + direccion;
     void* buffer1 = malloc(memoria->tam_pagina);
 
     memcpy(buffer1, origen, memoria->tam_pagina);
@@ -273,9 +278,11 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     snprintf(buffer, pagina, "STUB_DATA");
 
     // Log obligatorio - Lectura Memoria
-    log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
+    log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s",
              query_id, direccion, tamanio, buffer);
-    
+
+    free(buffer1);
+
     return 0; // Retornar OK temporalmente
 }
 
@@ -439,7 +446,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
             victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
 
-            t_tabla_paginas* tablaDePaginas = dictionary_get(memoria->tabla_de_paginas, file_tag);
+            t_tabla_paginas* tablaDePaginas = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
 
             numero_pagina_a_remover = victima->numero_pagina;
             list_remove_by_condition(tablaDePaginas->paginas, es_pagina_a_remover);
@@ -455,7 +462,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
 
         t_tabla_paginas* tabla;
 
-        if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
+        if (!dictionary_has_key(memoria->tabla_de_paginas, (char*)file_tag))
         {
             printf(" No existe una tabla de páginas para el file_tag '%s'\n", file_tag);
 
@@ -467,7 +474,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             printf(" Creada nueva tabla de páginas para '%s'\n", file_tag);
         }
 
-        tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+        tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
 
         //buysco un bloque libre
         int bloque_libre = -1;
@@ -517,7 +524,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
         {
             t_tabla_paginas* tabla;
 
-            if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
+            if (!dictionary_has_key(memoria->tabla_de_paginas, (char*)file_tag))
             {
                 printf(" No existe una tabla de páginas para el file_tag '%s'\n", file_tag);
 
@@ -529,7 +536,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
                 printf(" Creada nueva tabla de páginas para '%s'\n", file_tag);
             }
 
-            tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+            tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
 
             //busco un bloque libre
             int bloque_libre = -1;
@@ -594,7 +601,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
 
             // Obtener o crear la tabla de páginas para el file_tag actual
             t_tabla_paginas* tabla;
-            if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
+            if (!dictionary_has_key(memoria->tabla_de_paginas, (char*)file_tag))
             {
                 tabla = malloc(sizeof(t_tabla_paginas));
                 tabla->file_tag = strdup(file_tag);
@@ -603,7 +610,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             }
             else
             {
-                tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+                tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
             }
 
             t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));
@@ -668,7 +675,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
 
         t_tabla_paginas* tabla;
 
-        if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
+        if (!dictionary_has_key(memoria->tabla_de_paginas, (char*)file_tag))
         {
             printf(" No existe una tabla de páginas para el file_tag '%s'\n", file_tag);
 
@@ -680,7 +687,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             printf(" Creada nueva tabla de páginas para '%s'\n", file_tag);
         }
 
-        tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+        tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
 
         //busco un bloque libre
         int bloque_libre = -1;
@@ -731,7 +738,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
         {
             t_tabla_paginas* tabla;
 
-            if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
+            if (!dictionary_has_key(memoria->tabla_de_paginas, (char*)file_tag))
             {
                 printf(" No existe una tabla de páginas para el file_tag '%s'\n", file_tag);
 
@@ -743,7 +750,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
                 printf(" Creada nueva tabla de páginas para '%s'\n", file_tag);
             }
 
-            tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+            tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
 
             //busco un bloque libre
             int bloque_libre = -1;
@@ -808,7 +815,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
 
             // Obtener o crear la tabla de páginas para el file_tag actual
             t_tabla_paginas* tabla;
-            if (!dictionary_has_key(memoria->tabla_de_paginas, file_tag))
+            if (!dictionary_has_key(memoria->tabla_de_paginas, (char*)file_tag))
             {
                 tabla = malloc(sizeof(t_tabla_paginas));
                 tabla->file_tag = strdup(file_tag);
@@ -817,7 +824,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             }
             else
             {
-                tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+                tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
             }
 
             t_entrada_pagina* nueva = malloc(sizeof(t_entrada_pagina));

@@ -20,7 +20,7 @@
  * @return Puntero a la estructura t_memoria_interna inicializada, o NULL en caso de error
  * @note La función termina el programa si falla la asignación de memoria
  */
-t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, t_log* logger);
+t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, const char* algoritmo_reemplazo, t_log* logger);
 
 /*
  * Obtiene una lista con todas las entradas de página (número de página y bloque)

@@ -5,7 +5,7 @@
 #include "../include/tipos.h"
 
 t_worker_estado* inicializar_worker_estado(t_log* logger, const char* worker_id, const int tam_memoria,
-    const int tam_pagina, const char* path_queries, const int retardo_memoria) {
+    const int tam_pagina, const char* path_queries, const int retardo_memoria, const char* algoritmo_reemplazo) {
     if (logger == NULL || worker_id == NULL || path_queries == NULL) {
         return NULL;
     }
@@ -37,7 +37,7 @@ t_worker_estado* inicializar_worker_estado(t_log* logger, const char* worker_id,
     estado->ultimo_error[0] = '\0';
 
     // Inicializar memoria interna
-    estado->memoria_interna = crear_memoria_interna(tam_memoria, tam_pagina, logger);
+    estado->memoria_interna = crear_memoria_interna(tam_memoria, tam_pagina, algoritmo_reemplazo, logger);
     if (estado->memoria_interna == NULL) {
         log_error(logger, "Error al inicializar memoria interna del Worker");
         free(estado);
