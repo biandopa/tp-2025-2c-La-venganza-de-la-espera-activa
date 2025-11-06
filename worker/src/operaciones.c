@@ -55,7 +55,8 @@ int construir_operacion(tipo_operacion_t tipo, const parametros_operacion_t* par
 
 int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_operacion_t tipo,
                                   const parametros_operacion_t* params, t_log* logger,
-                                  const char* nombre_operacion, char* buffer_error, size_t tam_buffer_error) {
+                                  const char* nombre_operacion, char* buffer_error, size_t tam_buffer_error,
+                                  char* buffer_datos, size_t tam_buffer_datos) {
     if (conexion_storage == NULL || params == NULL || logger == NULL || nombre_operacion == NULL) {
         log_error(logger, "ejecutar_operacion_en_storage: Parámetros NULL");
         if (buffer_error != NULL && tam_buffer_error > 0) {
@@ -123,6 +124,12 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
         }
         
         return -1;
+    }
+
+    // Si la operación fue exitosa y se proporcionó buffer_datos, copiar la respuesta
+    if (buffer_datos != NULL && tam_buffer_datos > 0) {
+        strncpy(buffer_datos, respuesta, tam_buffer_datos - 1);
+        buffer_datos[tam_buffer_datos - 1] = '\0';
     }
 
     return 0;
