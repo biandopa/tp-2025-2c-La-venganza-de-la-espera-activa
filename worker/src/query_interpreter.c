@@ -75,12 +75,7 @@ int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instru
         
         // Incrementar PC después de ejecutar exitosamente
         query->pc++;
-        
-        // Aplicar retardo de memoria solo si hay más instrucciones
-        if (estado->retardo_memoria > 0 && instrucciones[query->pc] != NULL) {
-            usleep(estado->retardo_memoria * 1000);
-        }
-        
+                
         // TODO: Verificar interrupciones después de cada instrucción
     }
 
