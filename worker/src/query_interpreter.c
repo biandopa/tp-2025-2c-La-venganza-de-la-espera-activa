@@ -242,7 +242,7 @@ int ejecutar_create(t_worker_estado* estado, const char* instruccion, const int 
     };
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_CREATE, &params, estado->logger, "CREATE",
-                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -286,7 +286,7 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, const in
     };
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TRUNCATE, &params, estado->logger, "TRUNCATE",
-                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -338,6 +338,7 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
     int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
     char buffer[512];
+    memset(buffer, 0, sizeof(buffer));  // Inicializar buffer a ceros para evitar basura
 
 
     for (int i = 0; i < cantidad_paginas; i++) {
@@ -361,7 +362,7 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
             };
 
             if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_WRITE, &params, estado->logger, "WRITE", 
-                                              estado->ultimo_error, sizeof(estado->ultimo_error)) != 0) {
+                                              estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0) != 0) {
                 log_error(estado->logger, "Error al ejecutar WRITE en Storage: %s", estado->ultimo_error);
                 return -1;
             }
@@ -419,6 +420,7 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
 
     char buffer[512];
+    memset(buffer, 0, sizeof(buffer));  // Inicializar buffer a ceros para evitar basura
     /*if (leer_de_memoria(memoria, file_tag, direccion, buffer, tamanio, query_id, estado->logger) != 0) {
         log_error(estado->logger, "Error al leer de memoria interna");
         return -1;
@@ -444,12 +446,20 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
                 .tamanio = tamanio
             };
 
+            // Buffer temporal para recibir datos del Storage
+            char datos_storage[512];
             if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
-                                              estado->ultimo_error, sizeof(estado->ultimo_error)) != 0) {
+                                              estado->ultimo_error, sizeof(estado->ultimo_error),
+                                              datos_storage, sizeof(datos_storage)) != 0) {
                 log_error(estado->logger, "Error al ejecutar READ en Storage: %s", estado->ultimo_error);
                 return -1;
             }
-            //cargarla en memoria interna aca
+            
+            // Copiar los datos recibidos del Storage al buffer principal
+            strncpy(buffer, datos_storage, sizeof(buffer) - 1);
+            buffer[sizeof(buffer) - 1] = '\0';
+            
+            //TODO: cargarla en memoria interna aca
             //cargar_lectura_en_memoria()
         }
         pagina_inicial ++;
@@ -466,8 +476,8 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     strncpy(resultado.estado, "OK", sizeof(resultado.estado) - 1);
     resultado.estado[sizeof(resultado.estado) - 1] = '\0';
 
-    // Copiar el contenido leído al resultado, asegurando que no exceda el tamaño
-    snprintf(resultado.resultado, sizeof(resultado.resultado), "%.*s", tamanio, buffer);
+    // Formato: "file:tag|contenido" para que el Master pueda separar el archivo del contenido
+    snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|%.*s", file_tag, tamanio, buffer);
 
     // Enviar el resultado al Master
     if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0) {
@@ -529,7 +539,7 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion, const int que
     };
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TAG, &params, estado->logger, "TAG",
-                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -577,7 +587,7 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion, const int 
     };
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_COMMIT, &params, estado->logger, "COMMIT",
-                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -627,7 +637,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
     };
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_FLUSH, &params, estado->logger, "FLUSH",
-                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     // Limpiar los bits de modificada después de hacer FLUSH exitoso
     if (resultado == 0 && estado->memoria_interna != NULL) {
@@ -681,7 +691,7 @@ int ejecutar_delete(t_worker_estado* estado, const char* instruccion, const int 
     };
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_DELETE, &params, estado->logger, "DELETE",
-                                                         estado->ultimo_error, sizeof(estado->ultimo_error));
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }

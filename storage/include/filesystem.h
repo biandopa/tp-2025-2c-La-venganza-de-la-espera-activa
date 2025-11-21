@@ -247,10 +247,11 @@ int contar_referencias_bloque(t_filesystem* fs, int block_num, t_log* logger);
  * @param file_name Nombre del archivo
  * @param tag_origen Nombre del tag origen
  * @param tag_destino Nombre del tag destino
+ * @param query_id ID de la query para logs
  * @param logger Logger del sistema
  * @return 0 si es exitoso, -1 si hay error
  */
-int copiar_tag_completo(t_filesystem* fs, const char* file_name, const char* tag_origen, const char* tag_destino, t_log* logger);
+int copiar_tag_completo(t_filesystem* fs, const char* file_name, const char* tag_origen, const char* tag_destino, int query_id, t_log* logger);
 
 /**
  * @brief Elimina un directorio recursivamente

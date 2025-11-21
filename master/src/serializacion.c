@@ -108,9 +108,17 @@ t_buffer* serializar_respuesta_master(const t_respuesta_master* respuesta) {
     }
 
     // Serializar campo por campo
-    if (buffer_add_string(buffer, respuesta->tipo) != 0 ||
-        buffer_add_string(buffer, respuesta->archivo) != 0 ||
-        buffer_add_string(buffer, respuesta->contenido) != 0) {
+    if (buffer_add_string(buffer, respuesta->tipo) != 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+    
+    if (buffer_add_string(buffer, respuesta->archivo) != 0) {
+        buffer_destroy(buffer);
+        return NULL;
+    }
+    
+    if (buffer_add_string(buffer, respuesta->contenido) != 0) {
         buffer_destroy(buffer);
         return NULL;
     }
@@ -168,10 +176,19 @@ int enviar_respuesta_a_query_control(int socket_fd, const t_respuesta_master* re
         return -1;
     }
 
+    // Debug: verificar contenido de respuesta antes de serializar
+    uint32_t tipo_len = strlen(respuesta->tipo);
+    uint32_t archivo_len = strlen(respuesta->archivo);
+    uint32_t contenido_len = strlen(respuesta->contenido);
+    
+    log_debug(logger, "Intentando serializar respuesta - Tipo: [%s] (len=%u), Archivo: [%s] (len=%u), Contenido: [%.50s...] (len=%u)",
+             respuesta->tipo, tipo_len, respuesta->archivo, archivo_len, respuesta->contenido, contenido_len);
+
     // Serializar respuesta
     t_buffer* buffer = serializar_respuesta_master(respuesta);
     if (buffer == NULL) {
-        log_error(logger, "Error al serializar respuesta a query control");
+        log_error(logger, "Error al serializar respuesta a query control - Tipo: [%s] (len=%u), Archivo: [%s] (len=%u), Contenido len=%u",
+                 respuesta->tipo, tipo_len, respuesta->archivo, archivo_len, contenido_len);
         return -1;
     }
 

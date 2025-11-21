@@ -4,8 +4,7 @@
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
 
-t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pagina, const char* algoritmo_reemplazo,
-                                         t_log* logger)
+t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pagina, const char* algoritmo_reemplazo, t_log* logger)
 {
     if (tam_memoria <= 0 || tam_pagina <= 0)
     {
@@ -201,9 +200,6 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 
     log_warning(logger, "STUB: escribir_en_memoria - Implementación pendiente para %s en dirección %d", file_tag,
                 direccion);
-
-    free(buffer);
-
     return 0; // Retornar OK temporalmente
 }
 
@@ -257,10 +253,12 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     int direccion = bloque * memoria->tam_pagina;
 
     void* origen = memoria->memoria + direccion;
-    void* buffer1 = malloc(memoria->tam_pagina);
-
-    memcpy(buffer1, origen, memoria->tam_pagina);
-
+    
+    // Copiar datos desde la memoria física al buffer de salida
+    // Limitar la copia al tamaño solicitado o al tamaño de página, lo que sea menor
+    int bytes_a_copiar = (tamanio <= memoria->tam_pagina) ? tamanio : memoria->tam_pagina;
+    memcpy(buffer, origen, bytes_a_copiar);
+    
     //checkear si es LRU o Clock
     if (memoria->algoritmo && strcmp(memoria->algoritmo, "LRU") == 0)
     {
@@ -271,19 +269,11 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
     //Bit de uso para CLOCK_M no afecta el funcionamiento de LRU asi que puede quedar aca
     entrada_encontrada->bit_uso = true;
 
-
-    log_warning(logger, "STUB: leer_de_memoria - Implementación pendiente para %s desde dirección %d", file_tag,
-                pagina);
-    // Temporalmente llenar buffer con datos de prueba
-    snprintf(buffer, pagina, "STUB_DATA");
-
     // Log obligatorio - Lectura Memoria
-    log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s",
-             query_id, direccion, tamanio, buffer);
-
-    free(buffer1);
-
-    return 0; // Retornar OK temporalmente
+    log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s", 
+             query_id, direccion, bytes_a_copiar, (char*)buffer);
+    
+    return 0;
 }
 
 

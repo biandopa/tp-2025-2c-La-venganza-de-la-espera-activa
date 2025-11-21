@@ -598,14 +598,47 @@ void* recibir_mensaje_worker(void* args)
 
         // Preparar respuesta para enviar al Query Control
         t_respuesta_master respuesta;
+        memset(&respuesta, 0, sizeof(t_respuesta_master));  // Inicializar a ceros
+        
         strncpy(respuesta.tipo, tipo_mensaje, sizeof(respuesta.tipo) - 1);
         respuesta.tipo[sizeof(respuesta.tipo) - 1] = '\0';
 
-        strncpy(respuesta.archivo, query->archivo_query, sizeof(respuesta.archivo) - 1);
-        respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+        // Si es RESULTADO, el formato es "file:tag|contenido"
+        if (strcmp(tipo_mensaje, "RESULTADO") == 0)
+        {
+            char* separador = strchr(mensaje->resultado, '|');
+            if (separador != NULL)
+            {
+                // Copiar file:tag (antes del |)
+                size_t len_archivo = separador - mensaje->resultado;
+                if (len_archivo >= sizeof(respuesta.archivo))
+                {
+                    len_archivo = sizeof(respuesta.archivo) - 1;
+                }
+                strncpy(respuesta.archivo, mensaje->resultado, len_archivo);
+                respuesta.archivo[len_archivo] = '\0';
 
-        strncpy(respuesta.contenido, mensaje->resultado, sizeof(respuesta.contenido) - 1);
-        respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
+                // Copiar contenido (después del |)
+                strncpy(respuesta.contenido, separador + 1, sizeof(respuesta.contenido) - 1);
+                respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
+            }
+            else
+            {
+                // Si no hay separador, usar archivo_query por compatibilidad y fue
+                strncpy(respuesta.archivo, query->archivo_query, sizeof(respuesta.archivo) - 1);
+                respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+                strncpy(respuesta.contenido, mensaje->resultado, sizeof(respuesta.contenido) - 1);
+                respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
+            }
+        }
+        else
+        {
+            // Para END y ERROR, usar archivo_query
+            strncpy(respuesta.archivo, query->archivo_query, sizeof(respuesta.archivo) - 1);
+            respuesta.archivo[sizeof(respuesta.archivo) - 1] = '\0';
+            strncpy(respuesta.contenido, mensaje->resultado, sizeof(respuesta.contenido) - 1);
+            respuesta.contenido[sizeof(respuesta.contenido) - 1] = '\0';
+        }
 
         // Enviar respuesta al Query Control
         if (enviar_respuesta_a_query_control(query->cliente_fd, &respuesta, estado->logger) == 0)

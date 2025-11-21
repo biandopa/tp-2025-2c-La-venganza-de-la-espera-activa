@@ -962,7 +962,7 @@ int contar_referencias_bloque(t_filesystem* fs, int block_num, t_log* logger)
 }
 
 int copiar_tag_completo(t_filesystem* fs, const char* file_name, const char* tag_origen, const char* tag_destino,
-                        t_log* logger)
+                        int query_id, t_log* logger)
 {
     char tag_origen_path[MAX_PATH_SIZE];
     char tag_destino_path[MAX_PATH_SIZE];
@@ -1034,6 +1034,14 @@ int copiar_tag_completo(t_filesystem* fs, const char* file_name, const char* tag
         destruir_metadatos_archivo(metadata_origen);
         destruir_metadatos_archivo(metadata_destino);
         return -1;
+    }
+    
+    // Loguear cada hard link creado para el tag destino
+    for (int i = 0; i < list_size(metadata_destino->blocks); i++)
+    {
+        int* block_num = list_get(metadata_destino->blocks, i);
+        log_info(logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
+                 query_id, file_name, tag_destino, i, *block_num);
     }
 
     destruir_metadatos_archivo(metadata_origen);
