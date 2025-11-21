@@ -126,6 +126,33 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag)
     return resultado;
 }
 
+t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* file_tag)
+{
+    if (memoria == NULL || file_tag == NULL)
+        return NULL;
+
+    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
+    if (tabla == NULL)
+    {
+        log_error(logger, "No se encontró el file_tag: %s\n", file_tag);
+        // No existe tabla para ese file_tag -> retornar lista vacía
+        return list_create();
+    }
+
+    t_list* resultado = list_create();
+    if (resultado == NULL)
+        return NULL; // fallo al crear lista
+
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+        if (entrada && entrada->bit_modificado) {
+            list_add(resultado, entrada);
+        }
+    }
+
+    return resultado;
+}
+
 // TODO: Implementar escritura en memoria con sistema de paginación
 int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, const char* datos,
                         const int query_id, t_log* logger)

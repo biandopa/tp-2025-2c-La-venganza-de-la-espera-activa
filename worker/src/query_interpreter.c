@@ -519,8 +519,69 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
     //      b. Enviar al Storage: WRITE file:tag direccion_pagina contenido
     //   3. Marcar todas las páginas como NO modificadas (clear dirty bit)
     //   4. Finalmente enviar FLUSH al Storage para confirmar
+    // Buscar páginas modificadas en memoria interna
+    t_memoria_interna* memoria = estado->memoria_interna;
+    t_list* modificadas = paginas_modificadas_por_file(memoria, file_tag);
+    if (modificadas == NULL) {
+        log_error(estado->logger, "FLUSH: error al obtener páginas modificadas para %s", file_tag);
+        return -1;
+    }
 
-    // Por ahora solo envía FLUSH genérico al Storage
+    int tam_pagina = memoria->tam_pagina;
+    int resultado_global = 0;
+
+    // Lee el contenido de cada página modificada y envía WRITE al Storage
+    for (int i = 0; i < list_size(modificadas); i++) {
+        t_entrada_pagina* entrada = list_get(modificadas, i);
+        if (entrada == NULL) continue;
+
+        // Calcular dirección lógica de la página (en bytes)
+        int direccion_pagina = entrada->numero_pagina * tam_pagina;
+
+        // Leer contenido desde memoria física
+        void* origen = memoria->memoria + (entrada->bloque * tam_pagina);
+        char* contenido = malloc(tam_pagina);
+        if (contenido == NULL) {
+            log_error(estado->logger, "FLUSH: falla alloc contenido para página %d", entrada->numero_pagina);
+            resultado_global = -1;
+            break;
+        }
+        memcpy(contenido, origen, tam_pagina);
+
+        // Construir parámetros para WRITE al Storage
+        parametros_operacion_t params_write = {
+            .query_id = query_id,
+            .nombre_archivo = nombre_archivo,
+            .tag = tag,
+            .direccion_base = direccion_pagina,
+            .tamanio = tam_pagina,
+            .contenido = contenido
+        };
+
+        log_debug(estado->logger, "FLUSH: Query %d: Escribiendo página %d (bloque %d) al Storage, direccion %d",
+                 query_id, entrada->numero_pagina, entrada->bloque, direccion_pagina);
+
+        int r = ejecutar_operacion_en_storage(estado->conexion_storage, OP_WRITE, &params_write, estado->logger, "FLUSH_WRITE");
+        free(contenido);
+
+        if (r != 0) {
+            log_error(estado->logger, "FLUSH: Error al escribir página %d en Storage", entrada->numero_pagina);
+            resultado_global = -1;
+            break;
+        }
+
+        // Marcar como no modificada
+        entrada->bit_modificado = false;
+    }
+
+    // Liberar la lista devuelta por paginas_modificadas_por_file
+    list_destroy(modificadas);
+
+    if (resultado_global != 0) {
+        return -1;
+    }
+
+    // Finalmente notificar al Storage con un OP_FLUSH para confirmar
     parametros_operacion_t params = {
         .query_id = query_id,
         .nombre_archivo = nombre_archivo,
@@ -528,7 +589,6 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
     };
 
     const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_FLUSH, &params, estado->logger, "FLUSH");
-    
     return resultado;
 }
 

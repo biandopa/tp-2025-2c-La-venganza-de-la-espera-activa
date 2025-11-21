@@ -32,6 +32,13 @@ t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, t_log*
  */
 t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag);
 
+/*
+ * Devuelve una lista con las entradas de página (t_entrada_pagina*)
+ * que están marcadas como modificadas (dirty) para el `file_tag` dado.
+ * Retorna una lista (puede estar vacía) o NULL si `mem` o `file_tag` son NULL.
+ */
+t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* file_tag);
+
 /**
  * @brief Escribe datos en la memoria interna utilizando el sistema de paginación
  * 
