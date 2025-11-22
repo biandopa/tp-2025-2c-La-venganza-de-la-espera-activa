@@ -309,77 +309,93 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     const char* direccion_str = strtok(NULL, " ");
     char* contenido = strtok(NULL, ""); // Resto del mensaje
 
+    if (file_tag == NULL || direccion_str == NULL || contenido == NULL) {
+        log_error(estado->logger, "WRITE: Faltan parámetros file:tag dirección contenido");
+        return -1;
+    }
+
     // Parsear file:tag
     char file_tag_copia[256];
     strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
 
     char* nombre_archivo = strtok(file_tag_copia, ":");
-    char* tag_origen = strtok(NULL, ":");
+    char* tag = strtok(NULL, ":");
 
-    if (file_tag == NULL || direccion_str == NULL || contenido == NULL) {
-        log_error(estado->logger, "WRITE: Faltan parámetros file:tag dirección contenido");
+    if (nombre_archivo == NULL || tag == NULL) {
+        log_error(estado->logger, "WRITE: Formato incorrecto, debe ser file:tag");
         return -1;
     }
 
-    const int direccion = atoi(direccion_str);
-
-    // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
-    // Si faltan páginas:
-    //   1. Calcular qué páginas necesitamos para escribir en [direccion, direccion + strlen(contenido)]
-    //   2. Verificar cuáles NO están en memoria usando tabla de páginas
-    //   3. Solicitar páginas faltantes al Storage con READ
-    //   4. Cargar páginas recibidas en memoria interna
-
-    // Escribir en memoria interna
+    const int direccion_base = atoi(direccion_str);
+    const int tamanio_contenido = strlen(contenido);
     t_memoria_interna* memoria = estado->memoria_interna;
-    /*if (escribir_en_memoria(memoria, file_tag, direccion, contenido, strlen(contenido), query_id, estado->logger) != 0) {
-        log_error(estado->logger, "Error al escribir en memoria interna");
-        return -1;
-    }*/
 
+    // Calcular rango de páginas necesarias
+    int pagina_inicial = direccion_base / memoria->tam_pagina;
+    int pagina_final = (direccion_base + tamanio_contenido - 1) / memoria->tam_pagina;
 
-    //traer el tamanio de pagina
-    int  tamanio =  strlen(contenido);
-    int pagina_inicial = direccion / memoria->tam_pagina;
-    int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
-    int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
-    char buffer[512];
-    memset(buffer, 0, sizeof(buffer));  // Inicializar buffer a ceros para evitar basura
+    // Paso 1: Verificar y cargar todas las páginas necesarias
+    for (int num_pagina = pagina_inicial; num_pagina <= pagina_final; num_pagina++) {
+        if (!paginas_presentes_en_tabla(memoria, file_tag, num_pagina)) {
+            // Log obligatorio - Bloque faltante en Memoria
+            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                     query_id, nombre_archivo, tag, num_pagina);
 
-
-    for (int i = 0; i < cantidad_paginas; i++) {
-
-        if( paginas_presentes_en_tabla(memoria, file_tag, pagina_inicial)){
-
-            if (escribir_en_memoria(memoria, file_tag, pagina_inicial, buffer, query_id, estado->logger) != 0) {
-                log_error(estado->logger, "Error al leer de memoria interna");
-                return -1;
-            }
-
-        }else{
-            //PARTE DEL ELSE
-            // Construir parámetros y ejecutar operación
+            // Solicitar página al Storage con READ
             parametros_operacion_t params = {
                 .query_id = query_id,
                 .nombre_archivo = nombre_archivo,
-                .tag = tag_origen,
-                .direccion_base = direccion,
-                .tamanio = 10
+                .tag = tag,
+                .direccion_base = num_pagina * memoria->tam_pagina,
+                .tamanio = memoria->tam_pagina
             };
 
-            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_WRITE, &params, estado->logger, "WRITE", 
-                                              estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0) != 0) {
-                log_error(estado->logger, "Error al ejecutar WRITE en Storage: %s", estado->ultimo_error);
+            char datos_storage[memoria->tam_pagina];
+            memset(datos_storage, 0, sizeof(datos_storage));
+
+            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
+                                              estado->ultimo_error, sizeof(estado->ultimo_error),
+                                              datos_storage, sizeof(datos_storage)) != 0) {
+                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", num_pagina, estado->ultimo_error);
                 return -1;
             }
-            //cargarla en memoria interna aca
-            //cargar_escritura_en_memoria()
+
+            // Cargar la página en memoria interna
+            if (cargar_lectura_en_memoria(memoria, file_tag, num_pagina, datos_storage,
+                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0) {
+                log_error(estado->logger, "Error al cargar página %d en memoria", num_pagina);
+                return -1;
+            }
         }
-        pagina_inicial ++;
     }
 
-    log_debug(estado->logger, "WRITE ejecutado: %s en dirección %d -> [%s]", file_tag, direccion, contenido);
+    // PASO 2: Escribir el contenido en la memoria interna (puede cruzar páginas)
+    int bytes_escritos_total = 0;
+    int direccion_actual = direccion_base;
+    const char* contenido_ptr = contenido;
+
+    while (bytes_escritos_total < tamanio_contenido) {
+        // Aplicar retardo de memoria antes de cada acceso
+        if (estado->retardo_memoria > 0) {
+            usleep(estado->retardo_memoria * 1000);
+        }
+
+        int bytes_escritos = escribir_en_memoria(memoria, file_tag, direccion_actual, 
+                                                 contenido_ptr, query_id, estado->logger);
+        
+        if (bytes_escritos <= 0) {
+            log_error(estado->logger, "Error al escribir en memoria interna en dirección %d", direccion_actual);
+            return -1;
+        }
+
+        bytes_escritos_total += bytes_escritos;
+        direccion_actual += bytes_escritos;
+        contenido_ptr += bytes_escritos;
+    }
+
+    log_debug(estado->logger, "WRITE ejecutado: %s en dirección %d -> [%.*s]", 
+              file_tag, direccion_base, tamanio_contenido, contenido);
     return 0;
 }
 
@@ -399,82 +415,97 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
         return -1;
     }
 
-    const int direccion = atoi(direccion_str);
-    const int tamanio = atoi(tam_str);
+    const int direccion_base = atoi(direccion_str);
+    const int tamanio_solicitado = atoi(tam_str);
+
     // Parsear file:tag
     char file_tag_copia[256];
     strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
 
     char* nombre_archivo = strtok(file_tag_copia, ":");
-    char* tag_origen = strtok(NULL, ":");
+    char* tag = strtok(NULL, ":");
 
-    // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
-    // Si faltan páginas:
-    //   1. Calcular qué páginas necesitamos (direccion / tam_pagina hasta (direccion + tamanio) / tam_pagina)
-    //   2. Verificar cuáles NO están en memoria usando tabla de páginas
-    //   3. Solicitar páginas faltantes al Storage con READ
-    //   4. Cargar páginas recibidas en memoria interna
-
-    // FOR PARA VER SI CADA PAGINA ESTA O NO EN MEMORIA
-
+    if (nombre_archivo == NULL || tag == NULL) {
+        log_error(estado->logger, "READ: Formato incorrecto, debe ser file:tag");
+        return -1;
+    }
 
     // Leer de memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
-    //traer el tamanio de pagina
-    int pagina_inicial = direccion / memoria->tam_pagina;
-    int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
-    int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
 
-    char buffer[512];
-    memset(buffer, 0, sizeof(buffer));  // Inicializar buffer a ceros para evitar basura
-    /*if (leer_de_memoria(memoria, file_tag, direccion, buffer, tamanio, query_id, estado->logger) != 0) {
-        log_error(estado->logger, "Error al leer de memoria interna");
-        return -1;
-    }*/
+    // Calcular rango de páginas necesarias
+    int pagina_inicial = direccion_base / memoria->tam_pagina;
+    int pagina_final = (direccion_base + tamanio_solicitado - 1) / memoria->tam_pagina;
 
-    for (int i = 0; i < cantidad_paginas; i++) {
+    // PASO 1: Verificar y cargar todas las páginas necesarias
+    for (int num_pagina = pagina_inicial; num_pagina <= pagina_final; num_pagina++) {
+        if (!paginas_presentes_en_tabla(memoria, file_tag, num_pagina)) {
+            // Log obligatorio - Bloque faltante en Memoria
+            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                     query_id, nombre_archivo, tag, num_pagina);
 
-        if( paginas_presentes_en_tabla(memoria, file_tag, pagina_inicial)){
-
-            if (leer_de_memoria(memoria, file_tag, pagina_inicial, buffer, tamanio,query_id, estado->logger) != 0) {
-                log_error(estado->logger, "Error al leer de memoria interna");
-                return -1;
-            }
-
-        }else{
-            //PARTE DEL ELSE
-            // Construir parámetros y ejecutar operación
+            // Solicitar página al Storage con READ
             parametros_operacion_t params = {
                 .query_id = query_id,
                 .nombre_archivo = nombre_archivo,
-                .tag = tag_origen,
-                .direccion_base = direccion,
-                .tamanio = tamanio
+                .tag = tag,
+                .direccion_base = num_pagina * memoria->tam_pagina,
+                .tamanio = memoria->tam_pagina
             };
 
-            // Buffer temporal para recibir datos del Storage
-            char datos_storage[512];
+            char datos_storage[memoria->tam_pagina];
+            memset(datos_storage, 0, sizeof(datos_storage));
+
             if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
                                               estado->ultimo_error, sizeof(estado->ultimo_error),
                                               datos_storage, sizeof(datos_storage)) != 0) {
-                log_error(estado->logger, "Error al ejecutar READ en Storage: %s", estado->ultimo_error);
+                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", num_pagina, estado->ultimo_error);
                 return -1;
             }
-            
-            // Copiar los datos recibidos del Storage al buffer principal
-            strncpy(buffer, datos_storage, sizeof(buffer) - 1);
-            buffer[sizeof(buffer) - 1] = '\0';
-            
-            //TODO: cargarla en memoria interna aca
-            //cargar_lectura_en_memoria()
+
+            // Cargar la página en memoria interna
+            if (cargar_lectura_en_memoria(memoria, file_tag, num_pagina, datos_storage,
+                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0) {
+                log_error(estado->logger, "Error al cargar página %d en memoria", num_pagina);
+                return -1;
+            }
         }
-        pagina_inicial ++;
     }
 
+    // PASO 2: Leer el contenido de la memoria interna (puede cruzar páginas)
+    char buffer_completo[512];
+    memset(buffer_completo, 0, sizeof(buffer_completo));
+    
+    int bytes_leidos_total = 0;
+    int direccion_actual = direccion_base;
+    char* buffer_ptr = buffer_completo;
+
+    while (bytes_leidos_total < tamanio_solicitado && bytes_leidos_total < (int)sizeof(buffer_completo) - 1) {
+        int bytes_restantes = tamanio_solicitado - bytes_leidos_total;
+        int espacio_buffer = sizeof(buffer_completo) - 1 - bytes_leidos_total;
+        int bytes_a_leer = (bytes_restantes < espacio_buffer) ? bytes_restantes : espacio_buffer;
+
+        // Aplicar retardo de memoria antes de cada acceso
+        if (estado->retardo_memoria > 0) {
+            usleep(estado->retardo_memoria * 1000);
+        }
+
+        int bytes_leidos = leer_de_memoria(memoria, file_tag, direccion_actual, 
+                                           buffer_ptr, bytes_a_leer, query_id, estado->logger);
+        
+        if (bytes_leidos <= 0) {
+            log_error(estado->logger, "Error al leer de memoria interna en dirección %d", direccion_actual);
+            return -1;
+        }
+
+        bytes_leidos_total += bytes_leidos;
+        direccion_actual += bytes_leidos;
+        buffer_ptr += bytes_leidos;
+    }
 
     log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> [%.*s]",
-             file_tag, direccion, tamanio, tamanio, buffer);
+              file_tag, direccion_base, tamanio_solicitado, bytes_leidos_total, buffer_completo);
 
     // Enviar resultado al Master
     t_mensaje_resultado_worker resultado = {
@@ -484,7 +515,8 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     resultado.estado[sizeof(resultado.estado) - 1] = '\0';
 
     // Formato: "file:tag|contenido" para que el Master pueda separar el archivo del contenido
-    snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|%.*s", file_tag, tamanio, buffer);
+    snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|%.*s", 
+             file_tag, bytes_leidos_total, buffer_completo);
 
     // Enviar el resultado al Master
     if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0) {
