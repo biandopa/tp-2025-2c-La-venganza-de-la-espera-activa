@@ -277,6 +277,13 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, const in
 
     int tamanio = atoi(tam_str);
 
+    // Validación: El tamaño debe ser múltiplo del tamaño de bloque
+    if (tamanio % estado->memoria_interna->tam_pagina != 0) {
+        log_error(estado->logger, "TRUNCATE: El tamaño (%d) debe ser múltiplo del tamaño de bloque (%d)", 
+                  tamanio, estado->memoria_interna->tam_pagina);
+        return -1;
+    }
+
     // Construir parámetros y ejecutar operación
     parametros_operacion_t params = {
         .query_id = query_id,
