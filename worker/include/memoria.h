@@ -20,7 +20,8 @@
  * @return Puntero a la estructura t_memoria_interna inicializada, o NULL en caso de error
  * @note La función termina el programa si falla la asignación de memoria
  */
-t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, const char* algoritmo_reemplazo, t_log* logger);
+t_memoria_interna* crear_memoria_interna(int tam_memoria, int tam_pagina, const char* algoritmo_reemplazo,
+                                         t_log* logger);
 
 /*
  * Obtiene una lista con todas las entradas de página (número de página y bloque)
@@ -37,7 +38,7 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag);
  * que están marcadas como modificadas (dirty) para el `file_tag` dado.
  * Retorna una lista (puede estar vacía) o NULL si `mem` o `file_tag` son NULL.
  */
-t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* file_tag);
+t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* file_tag, t_log* logger);
 
 /**
  * @brief Escribe datos en la memoria interna utilizando el sistema de paginación
@@ -125,7 +126,8 @@ void actualizar_LRU(t_memoria_interna* memoria, t_entrada_pagina* entrada);
  * @return 0 si fue exitoso, -1 en caso de error
  */
 int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer,
-                               const int query_id, t_log* logger, char* valor_leido, t_conexion_storage* conexion_storage);
+                              const int query_id, t_log* logger, char* valor_leido,
+                              t_conexion_storage* conexion_storage);
 
 /**
  * @brief Carga una página en memoria con escritura pendiente
@@ -144,8 +146,8 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
  * @return 0 si fue exitoso, -1 en caso de error
  */
 int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer,
-                                 const int query_id, t_log* logger, char* valor_leido, char* valor_write,
-                                 t_conexion_storage* conexion_storage);
+                                const int query_id, t_log* logger, char* valor_leido, char* valor_write,
+                                t_conexion_storage* conexion_storage);
 
 /**
  * @brief Envía una página víctima modificada al Storage antes de reemplazarla
@@ -158,7 +160,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
  * @param logger Logger
  * @return 0 si fue exitoso, -1 en caso de error
  */
-int flush_victima_a_storage(t_memoria_interna* memoria, t_entrada_pagina* victima, const char* file_tag, 
-    t_conexion_storage* conexion_storage, int query_id, t_log* logger);
+int flush_victima_a_storage(t_memoria_interna* memoria, t_entrada_pagina* victima, const char* file_tag,
+                            t_conexion_storage* conexion_storage, int query_id, t_log* logger);
 
 #endif /* MEMORIA_H_ */

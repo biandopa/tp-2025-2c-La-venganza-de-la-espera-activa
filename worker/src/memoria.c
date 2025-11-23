@@ -128,7 +128,7 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag)
     return resultado;
 }
 
-t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* file_tag)
+t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* file_tag, t_log* logger)
 {
     if (memoria == NULL || file_tag == NULL)
         return NULL;
@@ -145,9 +145,11 @@ t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* fil
     if (resultado == NULL)
         return NULL; // fallo al crear lista
 
-    for (int i = 0; i < list_size(tabla->paginas); i++) {
+    for (int i = 0; i < list_size(tabla->paginas); i++)
+    {
         t_entrada_pagina* entrada = list_get(tabla->paginas, i);
-        if (entrada && entrada->bit_modificado) {
+        if (entrada && entrada->bit_modificado)
+        {
             list_add(resultado, entrada);
         }
     }
@@ -676,7 +678,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             /*Query <QUERY_ID>: Se asigna el Marco: <NUMERO_MARCO> a la Página: <NUMERO_PAGINA> perteneciente al - File: <FILE> - Tag: <TAG>*/
             // Log obligatorio - Escritura Memoria
             log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %s perteneciente al - File-Tag:%s  ",
-                query_id, nueva->bloque ,nueva->numero_pagina, file_tag);
+                     query_id, nueva->bloque, nueva->numero_pagina, file_tag);
 
             //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>”
             log_info(logger, "Query %d: - Memoria Add - File - Tag:: %s - Pagina: %s - Marco: %s  ",
@@ -971,7 +973,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             /*Query <QUERY_ID>: Se asigna el Marco: <NUMERO_MARCO> a la Página: <NUMERO_PAGINA> perteneciente al - File: <FILE> - Tag: <TAG>*/
             // Log obligatorio - Escritura Memoria
             log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %s perteneciente al - File-Tag:%s  ",
-                query_id, nueva->bloque ,nueva->numero_pagina, file_tag);
+                     query_id, nueva->bloque, nueva->numero_pagina, file_tag);
 
             //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>”
             log_info(logger, "Query %d: - Memoria Add - File - Tag:: %s - Pagina: %s - Marco: %s  ",
