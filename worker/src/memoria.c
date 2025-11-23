@@ -499,7 +499,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
 {
     //“Query <QUERY_ID>: - Memoria Miss - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA>
     log_info(logger, "Query %d: - - Memoria Miss - File - Tag:: %s - Pagina: %s",
-        query_id, file_tag ,pagina);
+             query_id, file_tag, pagina);
     //checkear si es LRU o Clock
     if (strcmp(memoria->algoritmo, "LRU") == 0)
     {
@@ -680,7 +680,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
 
             //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>”
             log_info(logger, "Query %d: - Memoria Add - File - Tag:: %s - Pagina: %s - Marco: %s  ",
-                query_id, file_tag ,nueva->numero_pagina, nueva->bloque);
+                     query_id, file_tag, nueva->numero_pagina, nueva->bloque);
         }
         else
         {
@@ -791,10 +791,9 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
                                 const int query_id, t_log* logger, char* valor_leido, char* valor_write,
                                 t_conexion_storage* conexion_storage)
 {
-
     //“Query <QUERY_ID>: - Memoria Miss - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA>
     log_info(logger, "Query %d: - - Memoria Miss - File - Tag:: %s - Pagina: %s",
-        query_id, file_tag ,pagina);
+             query_id, file_tag, pagina);
 
     //checkear si es LRU o Clock
     if (strcmp(memoria->algoritmo, "LRU") == 0)
@@ -899,11 +898,11 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
         /*Query <QUERY_ID>: Se asigna el Marco: <NUMERO_MARCO> a la Página: <NUMERO_PAGINA> perteneciente al - File: <FILE> - Tag: <TAG>*/
         // Log obligatorio - Escritura Memoria
         log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %s perteneciente al - File-Tag:%s  ",
-             query_id, nueva->bloque ,nueva->numero_pagina, file_tag);
+                 query_id, nueva->bloque, nueva->numero_pagina, file_tag);
 
         //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>”
         log_info(logger, "Query %d: - Memoria Add - File - Tag:: %s - Pagina: %s - Marco: %s  ",
-             query_id, file_tag ,nueva->numero_pagina, nueva->bloque);
+                 query_id, file_tag, nueva->numero_pagina, nueva->bloque);
 
         //agregar la nueva primera
         //agregarla en la memoria en el bloque correspondiente
@@ -976,7 +975,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
 
             //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>”
             log_info(logger, "Query %d: - Memoria Add - File - Tag:: %s - Pagina: %s - Marco: %s  ",
-                query_id, file_tag ,nueva->numero_pagina, nueva->bloque);
+                     query_id, file_tag, nueva->numero_pagina, nueva->bloque);
         }
         else
         {
