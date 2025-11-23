@@ -752,6 +752,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
     int resultado_global = 0;
 
     // Lee el contenido de cada página modificada y envía WRITE al Storage
+    // IMPORTANTE: NO marcamos bit_modificado aquí, solo después del FLUSH exitoso
     for (int i = 0; i < list_size(modificadas); i++)
     {
         t_entrada_pagina* entrada = list_get(modificadas, i);
@@ -795,16 +796,12 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
             resultado_global = -1;
             break;
         }
-
-        // Marcar como no modificada
-        entrada->bit_modificado = false;
     }
-
-    // Liberar la lista devuelta por paginas_modificadas_por_file
-    list_destroy(modificadas);
 
     if (resultado_global != 0)
     {
+        // Si hubo error al enviar WRITEs, liberar lista y retornar
+        list_destroy(modificadas);
         return -1;
     }
 
@@ -819,23 +816,22 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
                                                         "FLUSH",
                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
 
-    // Limpiar los bits de modificada después de hacer FLUSH exitoso
-    if (resultado == 0 && estado->memoria_interna != NULL)
+    // Solo si FLUSH fue exitoso, marcar páginas como no modificadas
+    if (resultado == 0)
     {
-        t_tabla_paginas* tabla = dictionary_get(estado->memoria_interna->tabla_de_paginas, (char*)file_tag);
-        if (tabla != NULL && tabla->paginas != NULL)
+        for (int i = 0; i < list_size(modificadas); i++)
         {
-            for (int i = 0; i < list_size(tabla->paginas); i++)
+            t_entrada_pagina* entrada = list_get(modificadas, i);
+            if (entrada != NULL)
             {
-                t_entrada_pagina* entrada = list_get(tabla->paginas, i);
-                if (entrada != NULL)
-                {
-                    entrada->bit_modificado = false;
-                }
+                entrada->bit_modificado = false;
             }
-            log_debug(estado->logger, "Páginas de %s marcadas como no modificadas después de FLUSH", file_tag);
         }
+        log_debug(estado->logger, "Páginas de %s marcadas como no modificadas después de FLUSH exitoso", file_tag);
     }
+
+    // Liberar la lista devuelta por paginas_modificadas_por_file
+    list_destroy(modificadas);
 
     return resultado;
 }
