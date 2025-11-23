@@ -1,6 +1,7 @@
 #ifndef LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_TIPOS_H
 #define LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_TIPOS_H
 
+#include <pthread.h>
 #include <commons/log.h>
 #include <commons/collections/list.h>
 #include <commons/bitarray.h>
@@ -35,6 +36,19 @@ typedef enum {
     ESTADO_WORK_IN_PROGRESS,
     ESTADO_COMMITED
 } t_file_estado;
+
+// Tipos de errores en las operaciones del Storage
+typedef enum {
+    NINGUN_ERROR,                      // Sin error
+    ERROR_FILE_TAG_INEXISTENTE,         // File:Tag no existe
+    ERROR_TAG_INEXISTENTE,              // Tag no existe
+    ERROR_FILE_TAG_PREEXISTENTE,        // File:Tag ya existe
+    ERROR_ESPACIO_INSUFICIENTE,         // No hay bloques físicos disponibles
+    ERROR_ESCRITURA_NO_PERMITIDA,       // Intento de escribir/truncar un File:Tag COMMITED
+    ERROR_LECTURA_FUERA_LIMITE,         // Lectura fuera del tamaño del File:Tag
+    ERROR_ESCRITURA_FUERA_LIMITE,       // Escritura fuera del tamaño del File:Tag
+    ERROR_INTERNO                        // Error interno del sistema
+} t_storage_error;
 
 // Estructura para una solicitud de operación del Storage
 typedef struct {
@@ -88,7 +102,7 @@ struct t_filesystem {
     // Mutex para sincronización
     pthread_mutex_t mutex_bitmap;
     pthread_mutex_t mutex_hash_index;
-    pthread_mutex_t mutex_filesystem;
+    pthread_mutex_t mutex_file_system;
 };
 
 /* ----------------------- Conexiones ---------------------------------- */
@@ -121,12 +135,15 @@ struct t_storage_estado {
     t_list* conexiones_activas_worker; // Lista de t_conexion_worker*
     pthread_mutex_t mutex_conexiones_worker; // Mutex para proteger acceso a la lista de conexiones de Workers
     pthread_mutex_t mutex_logger;    // Mutex para proteger acceso al logger
+    pthread_mutex_t mutex_file_system; // Mutex para proteger operaciones del FileSystem
     t_log* logger;
     int running;              // Flag para controlar el bucle de aceptación de conexiones
     int worker_count;         // Contador de workers activos
 
     // File System
     t_filesystem* fs;         // Sistema de archivos del Storage
+    int retardo_operacion;    // Retardo en milisegundos para iniciar cada operación
+    int retardo_acceso_bloque; // Retardo en ms por cada acceso a bloque físico
 };
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_TIPOS_H

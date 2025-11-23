@@ -15,7 +15,7 @@
  * @return Puntero al estado inicializado, o NULL en caso de error
  */
 t_worker_estado* inicializar_worker_estado(t_log* logger, const char* worker_id, int tam_memoria,
-    int tam_pagina, const char* path_queries, int retardo_memoria);
+    int tam_pagina, const char* path_queries, int retardo_memoria, const char* algoritmo_reemplazo);
 
 /**
  * @brief Destruye el estado del Worker y libera recursos

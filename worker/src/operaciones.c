@@ -55,9 +55,13 @@ int construir_operacion(tipo_operacion_t tipo, const parametros_operacion_t* par
 
 int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_operacion_t tipo,
                                   const parametros_operacion_t* params, t_log* logger,
-                                  const char* nombre_operacion) {
+                                  const char* nombre_operacion, char* buffer_error, size_t tam_buffer_error,
+                                  char* buffer_datos, size_t tam_buffer_datos) {
     if (conexion_storage == NULL || params == NULL || logger == NULL || nombre_operacion == NULL) {
         log_error(logger, "ejecutar_operacion_en_storage: Parámetros NULL");
+        if (buffer_error != NULL && tam_buffer_error > 0) {
+            snprintf(buffer_error, tam_buffer_error, "Parámetros NULL en operación");
+        }
         return -1;
     }
 
@@ -65,6 +69,9 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
     char operacion[512];
     if (construir_operacion(tipo, params, operacion, sizeof(operacion)) != 0) {
         log_error(logger, "Error al construir operación %s", nombre_operacion);
+        if (buffer_error != NULL && tam_buffer_error > 0) {
+            snprintf(buffer_error, tam_buffer_error, "Error al construir operación %s", nombre_operacion);
+        }
         return -1;
     }
 
@@ -76,12 +83,18 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
     
     if (bytes_serializados == -1) {
         log_error(logger, "Error al serializar operación %s", nombre_operacion);
+        if (buffer_error != NULL && tam_buffer_error > 0) {
+            snprintf(buffer_error, tam_buffer_error, "Error al serializar operación %s", nombre_operacion);
+        }
         return -1;
     }
 
     const ssize_t bytes_enviados = enviar_mensaje(conexion_storage->storage_fd, buffer, bytes_serializados, logger);
     if (bytes_enviados == -1) {
         log_error(logger, "Error al enviar operación %s al Storage", nombre_operacion);
+        if (buffer_error != NULL && tam_buffer_error > 0) {
+            snprintf(buffer_error, tam_buffer_error, "Error al enviar operación %s al Storage", nombre_operacion);
+        }
         return -1;
     }
 
@@ -90,10 +103,34 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
     const ssize_t bytes_recibidos = recibir_respuesta_de_storage(conexion_storage, respuesta, sizeof(respuesta), logger);
     if (bytes_recibidos <= 0) {
         log_error(logger, "Error al recibir respuesta de %s del Storage", nombre_operacion);
+        if (buffer_error != NULL && tam_buffer_error > 0) {
+            snprintf(buffer_error, tam_buffer_error, "Error al recibir respuesta de %s del Storage", nombre_operacion);
+        }
         return -1;
     }
 
     log_debug(logger, "Respuesta %s del Storage: %s", nombre_operacion, respuesta);
+
+    // Verificar si la respuesta indica un error
+    if (strncmp(respuesta, "ERROR|", 6) == 0) {
+        // Extraer el mensaje de error (después de "ERROR|")
+        const char* mensaje_error = respuesta + 6;
+        log_error(logger, "## Query %d: %s RECHAZADO por Storage - %s", 
+                  params->query_id, nombre_operacion, mensaje_error);
+        
+        // Guardar el mensaje de error en el buffer si se proporcionó
+        if (buffer_error != NULL && tam_buffer_error > 0) {
+            snprintf(buffer_error, tam_buffer_error, "%s", mensaje_error);
+        }
+        
+        return -1;
+    }
+
+    // Si la operación fue exitosa y se proporcionó buffer_datos, copiar la respuesta
+    if (buffer_datos != NULL && tam_buffer_datos > 0) {
+        strncpy(buffer_datos, respuesta, tam_buffer_datos - 1);
+        buffer_datos[tam_buffer_datos - 1] = '\0';
+    }
 
     return 0;
 }

@@ -221,4 +221,60 @@ int crear_hard_links_logicos(t_filesystem* fs, t_file_metadata* metadata, t_log*
  */
 void destruir_metadatos_archivo(t_file_metadata* metadata);
 
+/* ----------------------- Funciones Auxiliares ---------------------------------- */
+
+/**
+ * @brief Verifica si un File:Tag existe
+ * @param fs Puntero al filesystem
+ * @param file_name Nombre del archivo
+ * @param tag_name Nombre del tag
+ * @return 1 si existe, 0 si no existe
+ */
+int existe_file_tag(t_filesystem* fs, const char* file_name, const char* tag_name);
+
+/**
+ * @brief Cuenta las referencias a un bloque físico
+ * @param fs Puntero al filesystem
+ * @param block_num Número de bloque físico
+ * @param logger Logger del sistema
+ * @return Número de referencias o -1 si hay error
+ */
+int contar_referencias_bloque(t_filesystem* fs, int block_num, t_log* logger);
+
+/**
+ * @brief Copia un tag completo a un nuevo tag
+ * @param fs Puntero al filesystem
+ * @param file_name Nombre del archivo
+ * @param tag_origen Nombre del tag origen
+ * @param tag_destino Nombre del tag destino
+ * @param query_id ID de la query para logs
+ * @param logger Logger del sistema
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int copiar_tag_completo(t_filesystem* fs, const char* file_name, const char* tag_origen, const char* tag_destino, int query_id, t_log* logger);
+
+/**
+ * @brief Elimina un directorio recursivamente
+ * @param path Ruta del directorio
+ * @param logger Logger del sistema
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int eliminar_directorios(const char* path, t_log* logger);
+
+/**
+ * @brief Cuenta cuántos tags tiene un file
+ * @param fs Puntero al filesystem
+ * @param file_name Nombre del archivo
+ * @param logger Logger del sistema
+ * @return Número de tags o -1 si hay error
+ */
+int contar_tags_de_file(t_filesystem* fs, const char* file_name, t_log* logger);
+
+/**
+ * @brief Sincroniza el hash_index con disco
+ * @param fs Puntero al filesystem
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int sincronizar_hash_index(t_filesystem* fs);
+
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_STORAGE_FILESYSTEM_H

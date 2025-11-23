@@ -4,6 +4,8 @@
 #include <string.h>
 #include <unistd.h>
 #include <commons/log.h>
+#include <commons/collections/list.h>
+#include "../include/conexion_master.h"
 #include "../include/memoria.h"
 #include "../include/operaciones.h"
 
@@ -20,63 +22,141 @@ comando_t obtener_comando(const char* comando) {
     return CMD_UNKNOWN;
 }
 
+// Función auxiliar para verificar si una tabla tiene al menos una página modificada
+static bool tabla_tiene_paginas_modificadas(t_tabla_paginas* tabla) {
+    if (tabla == NULL || tabla->paginas == NULL) {
+        return false;
+    }
+
+    for (int i = 0; i < list_size(tabla->paginas); i++) {
+        t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+        if (entrada != NULL && entrada->bit_modificado) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+int flush_todos_archivos_modificados(t_worker_estado* estado, const int query_id) {
+    if (estado == NULL || estado->memoria_interna == NULL) {
+        return -1;
+    }
+
+    t_memoria_interna* memoria = estado->memoria_interna;
+    if (memoria->tabla_de_paginas == NULL) {
+        return 0; // No hay tablas de páginas, nada que hacer
+    }
+
+    // Obtener todos los file_tags (keys del diccionario)
+    t_list* file_tags_list = dictionary_keys(memoria->tabla_de_paginas);
+    if (file_tags_list == NULL || list_is_empty(file_tags_list)) {
+        if (file_tags_list != NULL) {
+            list_destroy(file_tags_list);
+        }
+        return 0; // Diccionario vacío
+    }
+
+    int errores = 0;
+
+    // Iterar sobre cada file_tag
+    for (int i = 0; i < list_size(file_tags_list); i++) {
+        char* file_tag = list_get(file_tags_list, i);
+        t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, file_tag);
+
+        // Verificar si la tabla tiene páginas modificadas
+        if (tabla_tiene_paginas_modificadas(tabla)) {
+            log_debug(estado->logger, "## Query %d: Ejecutando FLUSH implícito para %s",
+                     query_id, file_tag);
+
+            // Construir instrucción FLUSH
+            char instruccion_flush[256];
+            snprintf(instruccion_flush, sizeof(instruccion_flush), "FLUSH %s", file_tag);
+
+            // Ejecutar FLUSH (esto marcará todas las páginas como no modificadas)
+            if (ejecutar_flush(estado, instruccion_flush, query_id) != 0) {
+                log_error(estado->logger, "Error al ejecutar FLUSH implícito para %s", file_tag);
+                errores++;
+            }
+        }
+    }
+
+    // Liberar la lista de keys
+    list_destroy(file_tags_list);
+
+    return errores > 0 ? -1 : 0; // Retornar -1 si hubo errores, 0 si no hubo errores
+}
+
 int ejecutar_query(t_worker_estado* estado, t_query_worker* query, char** instrucciones) {
     // Validaciones de parámetros
     if (estado == NULL || query == NULL) {
         return -1;
     }
-    
+
     if (instrucciones == NULL) {
         log_error(estado->logger, "Array de instrucciones es NULL");
         return -1;
     }
-    
+
     if (query->pc < 0) {
         log_error(estado->logger, "PC inicial inválido: %d", query->pc);
         return -1;
     }
-    
+
     // Verificar que hay al menos una instrucción en la posición inicial
     if (instrucciones[query->pc] == NULL) {
         log_error(estado->logger, "No hay instrucciones para ejecutar desde PC %d", query->pc);
         return -1;
     }
-    
+
     // Ejecutar instrucciones desde el PC actual
-    while (instrucciones[query->pc] != NULL) {        
+    while (instrucciones[query->pc] != NULL) {
         const char* instruccion_actual = instrucciones[query->pc];
-        
+
         // Log obligatorio - Fetch Instrucción
         // Remover salto de línea al final si existe
         char instruccion_limpia[512];
         strncpy(instruccion_limpia, instruccion_actual, sizeof(instruccion_limpia) - 1);
         instruccion_limpia[sizeof(instruccion_limpia) - 1] = '\0';
-        
+
         // Quitar salto de línea al final (puede ser \n o \r\n)
         size_t len = strlen(instruccion_limpia);
         while (len > 0 && (instruccion_limpia[len-1] == '\n' || instruccion_limpia[len-1] == '\r')) {
             instruccion_limpia[len-1] = '\0';
             len--;
         }
-        
-        log_info(estado->logger, "## Query %d: FETCH - Program Counter: %d - %s", 
+
+        log_info(estado->logger, "## Query %d: FETCH - Program Counter: %d - %s",
                  query->pid, query->pc, instruccion_limpia);
-        
+
         // Ejecutar instrucción LIMPIA (sin \r\n al final)
         if (ejecutar_instruccion(estado, instruccion_limpia, query->pid) != 0) {
-            log_error(estado->logger, "## Query %d: Error al ejecutar instrucción %d: %s", 
+            log_error(estado->logger, "## Query %d: Error al ejecutar instrucción %d: %s",
                      query->pid, query->pc, instruccion_limpia);
             return -1;
         }
-        
+
         // Log obligatorio - Instrucción realizada
-        log_info(estado->logger, "## Query %d: - Instrucción realizada: %s", 
+        log_info(estado->logger, "## Query %d: - Instrucción realizada: %s",
                  query->pid, instruccion_limpia);
-        
+
         // Incrementar PC después de ejecutar exitosamente
         query->pc++;
-                
-        // TODO: Verificar interrupciones después de cada instrucción
+
+        // Aplicar retardo de memoria solo si hay más instrucciones
+        if (estado->retardo_memoria > 0 && instrucciones[query->pc] != NULL) {
+            usleep(estado->retardo_memoria * 1000);
+        }
+
+        // Verificar si la query fue interrumpida (por desalojo o desconexión)
+        pthread_mutex_lock(&query->mutex_interrupcion);
+        int interrumpida = query->interrumpida;
+        pthread_mutex_unlock(&query->mutex_interrupcion);
+
+        if (interrumpida) {
+            log_info(estado->logger, "## Query %d: Desalojada por pedido del Master", query->pid);
+            return -2; // Código especial para interrupción
+        }
     }
 
     log_debug(estado->logger, "## Query %d: Finalizada exitosamente", query->pid);
@@ -135,7 +215,7 @@ int ejecutar_create(t_worker_estado* estado, const char* instruccion, const int 
     // Tokenizar la copia: saltar el comando y obtener file:tag
     strtok(instruccion_copia, " ");
     const char* file_tag = strtok(NULL, " ");
-    
+
     if (file_tag == NULL) {
         log_error(estado->logger, "CREATE: Falta parámetro file:tag");
         return -1;
@@ -145,10 +225,10 @@ int ejecutar_create(t_worker_estado* estado, const char* instruccion, const int 
     char file_tag_copia[256];
     strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
-    
+
     char* nombre_archivo = strtok(file_tag_copia, ":");
     char* tag = strtok(NULL, ":");
-    
+
     if (nombre_archivo == NULL || tag == NULL) {
         log_error(estado->logger, "CREATE: Formato incorrecto, debe ser file:tag");
         return -1;
@@ -161,7 +241,8 @@ int ejecutar_create(t_worker_estado* estado, const char* instruccion, const int 
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_CREATE, &params, estado->logger, "CREATE");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_CREATE, &params, estado->logger, "CREATE",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -175,7 +256,7 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, const in
     strtok(instruccion_copia, " ");
     const char* file_tag = strtok(NULL, " ");
     const char* tam_str = strtok(NULL, " ");
-    
+
     if (file_tag == NULL || tam_str == NULL) {
         log_error(estado->logger, "TRUNCATE: Faltan parámetros file:tag tamaño");
         return -1;
@@ -185,16 +266,23 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, const in
     char file_tag_copia[256];
     strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
-    
+
     char* nombre_archivo = strtok(file_tag_copia, ":");
     char* tag = strtok(NULL, ":");
-    
+
     if (nombre_archivo == NULL || tag == NULL) {
         log_error(estado->logger, "TRUNCATE: Formato incorrecto, debe ser file:tag");
         return -1;
     }
 
     int tamanio = atoi(tam_str);
+
+    // Validación: El tamaño debe ser múltiplo del tamaño de bloque
+    if (tamanio % estado->memoria_interna->tam_pagina != 0) {
+        log_error(estado->logger, "TRUNCATE: El tamaño (%d) debe ser múltiplo del tamaño de bloque (%d)",
+                  tamanio, estado->memoria_interna->tam_pagina);
+        return -1;
+    }
 
     // Construir parámetros y ejecutar operación
     parametros_operacion_t params = {
@@ -204,7 +292,8 @@ int ejecutar_truncate(t_worker_estado* estado, const char* instruccion, const in
         .tamanio = tamanio
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TRUNCATE, &params, estado->logger, "TRUNCATE");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TRUNCATE, &params, estado->logger, "TRUNCATE",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -220,72 +309,93 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     const char* direccion_str = strtok(NULL, " ");
     char* contenido = strtok(NULL, ""); // Resto del mensaje
 
-    // Parsear file:tag
-    char file_tag_copia[256];
-    strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
-    file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
-    
-    char* nombre_archivo = strtok(file_tag_copia, ":");
-    char* tag = strtok(NULL, ":");    char* tag_origen = strtok(NULL, ":");
-    
     if (file_tag == NULL || direccion_str == NULL || contenido == NULL) {
         log_error(estado->logger, "WRITE: Faltan parámetros file:tag dirección contenido");
         return -1;
     }
 
-    const int direccion = atoi(direccion_str);
-    
-    // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
-    // Si faltan páginas:
-    //   1. Calcular qué páginas necesitamos para escribir en [direccion, direccion + strlen(contenido)]
-    //   2. Verificar cuáles NO están en memoria usando tabla de páginas
-    //   3. Solicitar páginas faltantes al Storage con READ
-    //   4. Cargar páginas recibidas en memoria interna
-    
-    // Escribir en memoria interna
-    t_memoria_interna* memoria = estado->memoria_interna;
-    /*if (escribir_en_memoria(memoria, file_tag, direccion, contenido, strlen(contenido), query_id, estado->logger) != 0) {
-        log_error(estado->logger, "Error al escribir en memoria interna");
+    // Parsear file:tag
+    char file_tag_copia[256];
+    strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
+    file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
+
+    char* nombre_archivo = strtok(file_tag_copia, ":");
+    char* tag = strtok(NULL, ":");
+
+    if (nombre_archivo == NULL || tag == NULL) {
+        log_error(estado->logger, "WRITE: Formato incorrecto, debe ser file:tag");
         return -1;
-    }*/
+    }
 
+    const int direccion_base = atoi(direccion_str);
+    const int tamanio_contenido = strlen(contenido);
+    t_memoria_interna* memoria = estado->memoria_interna;
 
-    //traer el tamanio de pagina
-    int  tamanio =  strlen(contenido);
-    int pagina_inicial = direccion / memoria->tam_pagina;
-    int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
-    int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
-    char buffer[512];
+    // Calcular rango de páginas necesarias
+    int pagina_inicial = direccion_base / memoria->tam_pagina;
+    int pagina_final = (direccion_base + tamanio_contenido - 1) / memoria->tam_pagina;
 
+    // Paso 1: Verificar y cargar todas las páginas necesarias
+    for (int num_pagina = pagina_inicial; num_pagina <= pagina_final; num_pagina++) {
+        if (!paginas_presentes_en_tabla(memoria, file_tag, num_pagina)) {
+            // Log obligatorio - Bloque faltante en Memoria
+            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                     query_id, nombre_archivo, tag, num_pagina);
 
-    for (int i = 0; i < cantidad_paginas; i++) {
-
-        if( paginas_presentes_en_tabla(memoria, file_tag, pagina_inicial)){ 
-
-            if (escribir_en_memoria(memoria, file_tag, pagina_inicial, buffer, query_id, estado->logger) != 0) {
-                log_error(estado->logger, "Error al leer de memoria interna");
-                return -1;
-            }
-
-        }else{
-            //PARTE DEL ELSE
-            // Construir parámetros y ejecutar operación
+            // Solicitar página al Storage con READ
             parametros_operacion_t params = {
                 .query_id = query_id,
                 .nombre_archivo = nombre_archivo,
-                .tag = tag_origen,
-                .direccion_base = direccion,
-                .tamanio = 10
+                .tag = tag,
+                .direccion_base = num_pagina * memoria->tam_pagina,
+                .tamanio = memoria->tam_pagina
             };
-        
-            const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_WRITE, &params, estado->logger, "WRITE");
-            //cargarla en memoria interna aca
-            //cargar_escritura_en_memoria()
+
+            char datos_storage[memoria->tam_pagina];
+            memset(datos_storage, 0, sizeof(datos_storage));
+
+            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
+                                              estado->ultimo_error, sizeof(estado->ultimo_error),
+                                              datos_storage, sizeof(datos_storage)) != 0) {
+                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", num_pagina, estado->ultimo_error);
+                return -1;
+            }
+
+            // Cargar la página en memoria interna
+            if (cargar_lectura_en_memoria(memoria, file_tag, num_pagina, datos_storage,
+                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0) {
+                log_error(estado->logger, "Error al cargar página %d en memoria", num_pagina);
+                return -1;
+            }
         }
-        pagina_inicial ++;
     }
 
-    log_debug(estado->logger, "WRITE ejecutado: %s en dirección %d -> [%s]", file_tag, direccion, contenido);
+    // PASO 2: Escribir el contenido en la memoria interna (puede cruzar páginas)
+    int bytes_escritos_total = 0;
+    int direccion_actual = direccion_base;
+    const char* contenido_ptr = contenido;
+
+    while (bytes_escritos_total < tamanio_contenido) {
+        // Aplicar retardo de memoria antes de cada acceso
+        if (estado->retardo_memoria > 0) {
+            usleep(estado->retardo_memoria * 1000);
+        }
+
+        int bytes_escritos = escribir_en_memoria(memoria, file_tag, direccion_actual,
+                                                 contenido_ptr, query_id, estado->logger);
+
+        if (bytes_escritos <= 0) {
+            log_error(estado->logger, "Error al escribir en memoria interna en dirección %d", direccion_actual);
+            return -1;
+        }
+
+        bytes_escritos_total += bytes_escritos;
+        direccion_actual += bytes_escritos;
+        contenido_ptr += bytes_escritos;
+    }
+
+    log_debug(estado->logger, "WRITE ejecutado: %s en dirección %d -> [%.*s]",
+              file_tag, direccion_base, tamanio_contenido, contenido);
     return 0;
 }
 
@@ -299,85 +409,121 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     char* file_tag = strtok(NULL, " ");
     const char* direccion_str = strtok(NULL, " ");
     const char* tam_str = strtok(NULL, " ");
-    
+
     if (file_tag == NULL || direccion_str == NULL || tam_str == NULL) {
         log_error(estado->logger, "READ: Faltan parámetros file:tag dirección tamaño");
         return -1;
     }
 
-    const int direccion = atoi(direccion_str);
-    const int tamanio = atoi(tam_str);
+    const int direccion_base = atoi(direccion_str);
+    const int tamanio_solicitado = atoi(tam_str);
+
     // Parsear file:tag
     char file_tag_copia[256];
     strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
-    
+
     char* nombre_archivo = strtok(file_tag_copia, ":");
-    char* tag = strtok(NULL, ":");    char* tag_origen = strtok(NULL, ":");
-    
-    // TODO: Verificar si tenemos todas las páginas necesarias en memoria interna
-    // Si faltan páginas:
-    //   1. Calcular qué páginas necesitamos (direccion / tam_pagina hasta (direccion + tamanio) / tam_pagina)
-    //   2. Verificar cuáles NO están en memoria usando tabla de páginas
-    //   3. Solicitar páginas faltantes al Storage con READ
-    //   4. Cargar páginas recibidas en memoria interna
+    char* tag = strtok(NULL, ":");
 
-    // FOR PARA VER SI CADA PAGINA ESTA O NO EN MEMORIA
-
+    if (nombre_archivo == NULL || tag == NULL) {
+        log_error(estado->logger, "READ: Formato incorrecto, debe ser file:tag");
+        return -1;
+    }
 
     // Leer de memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
-    //traer el tamanio de pagina
-    int pagina_inicial = direccion / memoria->tam_pagina;
-    int pagina_final = (direccion + tamanio - 1) / memoria->tam_pagina;
-    int cantidad_paginas = (pagina_final - pagina_inicial) + 1;
 
-    char buffer[512];
-    /*if (leer_de_memoria(memoria, file_tag, direccion, buffer, tamanio, query_id, estado->logger) != 0) {
-        log_error(estado->logger, "Error al leer de memoria interna");
-        return -1;
-    }*/
+    // Calcular rango de páginas necesarias
+    int pagina_inicial = direccion_base / memoria->tam_pagina;
+    int pagina_final = (direccion_base + tamanio_solicitado - 1) / memoria->tam_pagina;
 
-    for (int i = 0; i < cantidad_paginas; i++) {
+    // PASO 1: Verificar y cargar todas las páginas necesarias
+    for (int num_pagina = pagina_inicial; num_pagina <= pagina_final; num_pagina++) {
+        if (!paginas_presentes_en_tabla(memoria, file_tag, num_pagina)) {
+            // Log obligatorio - Bloque faltante en Memoria
+            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                     query_id, nombre_archivo, tag, num_pagina);
 
-        if( paginas_presentes_en_tabla(memoria, file_tag, pagina_inicial)){ 
-
-            if (leer_de_memoria(memoria, file_tag, pagina_inicial, buffer, tamanio,query_id, estado->logger) != 0) {
-                log_error(estado->logger, "Error al leer de memoria interna");
-                return -1;
-            }
-
-        }else{
-            //PARTE DEL ELSE
-            // Construir parámetros y ejecutar operación
+            // Solicitar página al Storage con READ
             parametros_operacion_t params = {
                 .query_id = query_id,
                 .nombre_archivo = nombre_archivo,
-                .tag = tag_origen,
-                .direccion_base = direccion,
-                .tamanio = tamanio
+                .tag = tag,
+                .direccion_base = num_pagina * memoria->tam_pagina,
+                .tamanio = memoria->tam_pagina
             };
-        
-            const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ");
-            //cargarla en memoria interna aca
-            //cargar_lectura_en_memoria()
+
+            char datos_storage[memoria->tam_pagina];
+            memset(datos_storage, 0, sizeof(datos_storage));
+
+            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
+                                              estado->ultimo_error, sizeof(estado->ultimo_error),
+                                              datos_storage, sizeof(datos_storage)) != 0) {
+                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", num_pagina, estado->ultimo_error);
+                return -1;
+            }
+
+            // Cargar la página en memoria interna
+            if (cargar_lectura_en_memoria(memoria, file_tag, num_pagina, datos_storage,
+                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0) {
+                log_error(estado->logger, "Error al cargar página %d en memoria", num_pagina);
+                return -1;
+            }
         }
-        pagina_inicial ++;
     }
 
+    // PASO 2: Leer el contenido de la memoria interna (puede cruzar páginas)
+    char buffer_completo[512];
+    memset(buffer_completo, 0, sizeof(buffer_completo));
 
-    log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> [%.*s]", 
-             file_tag, direccion, tamanio, tamanio, buffer);
+    int bytes_leidos_total = 0;
+    int direccion_actual = direccion_base;
+    char* buffer_ptr = buffer_completo;
 
-    // TODO: Enviar resultado al Master
-    // El enunciado especifica: "deberá enviar dicha información al módulo Master"
-    // Opciones:
-    //   1. Usar la conexión master para enviar un mensaje con el contenido leído
-    //   2. Agregar el contenido a una estructura de respuesta que se envía al finalizar la query
-    //
-    // Por ahora, el resultado se envía implícitamente en el mensaje de finalización al Master
-    // pero debería implementarse un mecanismo explícito para enviar resultados parciales
-    
+    while (bytes_leidos_total < tamanio_solicitado && bytes_leidos_total < (int)sizeof(buffer_completo) - 1) {
+        int bytes_restantes = tamanio_solicitado - bytes_leidos_total;
+        int espacio_buffer = sizeof(buffer_completo) - 1 - bytes_leidos_total;
+        int bytes_a_leer = (bytes_restantes < espacio_buffer) ? bytes_restantes : espacio_buffer;
+
+        // Aplicar retardo de memoria antes de cada acceso
+        if (estado->retardo_memoria > 0) {
+            usleep(estado->retardo_memoria * 1000);
+        }
+
+        int bytes_leidos = leer_de_memoria(memoria, file_tag, direccion_actual,
+                                           buffer_ptr, bytes_a_leer, query_id, estado->logger);
+
+        if (bytes_leidos <= 0) {
+            log_error(estado->logger, "Error al leer de memoria interna en dirección %d", direccion_actual);
+            return -1;
+        }
+
+        bytes_leidos_total += bytes_leidos;
+        direccion_actual += bytes_leidos;
+        buffer_ptr += bytes_leidos;
+    }
+
+    log_debug(estado->logger, "READ ejecutado: %s desde dirección %d tamaño %d -> [%.*s]",
+              file_tag, direccion_base, tamanio_solicitado, bytes_leidos_total, buffer_completo);
+
+    // Enviar resultado al Master
+    t_mensaje_resultado_worker resultado = {
+        .query_id = query_id,
+    };
+    strncpy(resultado.estado, "OK", sizeof(resultado.estado) - 1);
+    resultado.estado[sizeof(resultado.estado) - 1] = '\0';
+
+    // Formato: "file:tag|contenido" para que el Master pueda separar el archivo del contenido
+    snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|%.*s",
+             file_tag, bytes_leidos_total, buffer_completo);
+
+    // Enviar el resultado al Master
+    if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0) {
+        log_error(estado->logger, "Error al enviar resultado de READ al Master");
+        return -1;
+    }
+
     return 0;
 }
 
@@ -390,7 +536,7 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion, const int que
     strtok(instruccion_copia, " ");
     const char* file_origen = strtok(NULL, " ");
     const char* file_destino = strtok(NULL, " ");
-    
+
     if (file_origen == NULL || file_destino == NULL) {
         log_error(estado->logger, "TAG: Faltan parámetros file_origen:tag file_destino:tag");
         return -1;
@@ -400,10 +546,10 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion, const int que
     char origen_copia[256];
     strncpy(origen_copia, file_origen, sizeof(origen_copia) - 1);
     origen_copia[sizeof(origen_copia) - 1] = '\0';
-    
+
     char* nombre_origen = strtok(origen_copia, ":");
     char* tag_origen = strtok(NULL, ":");
-    
+
     if (nombre_origen == NULL || tag_origen == NULL) {
         log_error(estado->logger, "TAG: Formato incorrecto en origen, debe ser file:tag");
         return -1;
@@ -413,10 +559,10 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion, const int que
     char destino_copia[256];
     strncpy(destino_copia, file_destino, sizeof(destino_copia) - 1);
     destino_copia[sizeof(destino_copia) - 1] = '\0';
-    
+
     char* nombre_destino = strtok(destino_copia, ":");
     char* tag_destino = strtok(NULL, ":");
-    
+
     if (nombre_destino == NULL || tag_destino == NULL) {
         log_error(estado->logger, "TAG: Formato incorrecto en destino, debe ser file:tag");
         return -1;
@@ -431,7 +577,8 @@ int ejecutar_tag(t_worker_estado* estado, const char* instruccion, const int que
         .tag_destino = tag_destino
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TAG, &params, estado->logger, "TAG");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_TAG, &params, estado->logger, "TAG",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -444,7 +591,7 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion, const int 
     // Tokenizar la copia: saltar el comando
     strtok(instruccion_copia, " ");
     char* file_tag = strtok(NULL, " ");
-    
+
     if (file_tag == NULL) {
         log_error(estado->logger, "COMMIT: Falta parámetro file:tag");
         return -1;
@@ -462,10 +609,10 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion, const int 
     char file_tag_copia[256];
     strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
-    
+
     char* nombre_archivo = strtok(file_tag_copia, ":");
     char* tag = strtok(NULL, ":");
-    
+
     if (nombre_archivo == NULL || tag == NULL) {
         log_error(estado->logger, "COMMIT: Formato incorrecto, debe ser file:tag");
         return -1;
@@ -478,7 +625,8 @@ int ejecutar_commit(t_worker_estado* estado, const char* instruccion, const int 
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_COMMIT, &params, estado->logger, "COMMIT");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_COMMIT, &params, estado->logger, "COMMIT",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
@@ -491,7 +639,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
     // Tokenizar la copia: saltar el comando
     strtok(instruccion_copia, " ");
     const char* file_tag = strtok(NULL, " ");
-    
+
     if (file_tag == NULL) {
         log_error(estado->logger, "FLUSH: Falta parámetro file:tag");
         return -1;
@@ -501,10 +649,10 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
     char file_tag_copia[256];
     strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
     file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
-    
+
     char* nombre_archivo = strtok(file_tag_copia, ":");
     char* tag = strtok(NULL, ":");
-    
+
     if (nombre_archivo == NULL || tag == NULL) {
         log_error(estado->logger, "FLUSH: Formato incorrecto, debe ser file:tag");
         return -1;
@@ -588,7 +736,23 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_FLUSH, &params, estado->logger, "FLUSH");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_FLUSH, &params, estado->logger, "FLUSH",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
+
+    // Limpiar los bits de modificada después de hacer FLUSH exitoso
+    if (resultado == 0 && estado->memoria_interna != NULL) {
+        t_tabla_paginas* tabla = dictionary_get(estado->memoria_interna->tabla_de_paginas, (char*)file_tag);
+        if (tabla != NULL && tabla->paginas != NULL) {
+            for (int i = 0; i < list_size(tabla->paginas); i++) {
+                t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+                if (entrada != NULL) {
+                    entrada->bit_modificado = false;
+                }
+            }
+            log_debug(estado->logger, "Páginas de %s marcadas como no modificadas después de FLUSH", file_tag);
+        }
+    }
+
     return resultado;
 }
 
@@ -626,22 +790,33 @@ int ejecutar_delete(t_worker_estado* estado, const char* instruccion, const int 
         .tag = tag
     };
 
-    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_DELETE, &params, estado->logger, "DELETE");
+    const int resultado = ejecutar_operacion_en_storage(estado->conexion_storage, OP_DELETE, &params, estado->logger, "DELETE",
+                                                         estado->ultimo_error, sizeof(estado->ultimo_error), NULL, 0);
     
     return resultado;
 }
 
 int ejecutar_end(t_worker_estado* estado, const char* instruccion, const int query_id) {
-    // TODO: Ejecutar FLUSH implícito para TODOS los archivos modificados
-    // El enunciado especifica: "Esta instrucción deberá ser ejecutada implícitamente...
-    // Previo a realizar el desalojo de la Query del Worker (para todos los File:Tag eventualmente modificados)"
-    // Implementación requerida:
-    //   1. Recorrer la tabla de páginas de memoria interna
-    //   2. Identificar todos los File:Tag únicos que tienen páginas modificadas
-    //   3. Ejecutar FLUSH para cada uno de esos File:Tag
+    // Ejecutar FLUSH implícito para TODOS los archivos modificados
+    log_debug(estado->logger, "## Query %d: Ejecutando FLUSH implícito antes de END", query_id);
+    if (flush_todos_archivos_modificados(estado, query_id) != 0) {
+        log_warning(estado->logger, "## Query %d: Errores al ejecutar FLUSH implícito durante END", query_id);
+        // No retornar error, continuar con END
+    }
     
-    // La notificación al Master ya se maneja en main.c después de ejecutar todas las instrucciones
-    // enviando un mensaje de resultado con estado "OK"
+    // Enviar mensaje de finalización al Master con estado END
+    t_mensaje_resultado_worker resultado = {
+        .query_id = query_id,
+    };
+    strncpy(resultado.estado, "END", sizeof(resultado.estado) - 1);
+    resultado.estado[sizeof(resultado.estado) - 1] = '\0';
+    snprintf(resultado.resultado, sizeof(resultado.resultado), "Query finalizada exitosamente");
+
+    // Enviar el resultado al Master
+    if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0) {
+        log_error(estado->logger, "Error al enviar mensaje END al Master");
+        return -1;
+    }
     
     log_debug(estado->logger, "END ejecutado: Query finalizada");
     return 0;

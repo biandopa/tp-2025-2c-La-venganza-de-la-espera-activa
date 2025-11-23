@@ -53,10 +53,15 @@ int construir_operacion(tipo_operacion_t tipo, const parametros_operacion_t* par
  * @param params Parámetros de la operación
  * @param logger Logger para registrar información
  * @param nombre_operacion Nombre de la operación para logs
+ * @param buffer_error Buffer para guardar el mensaje de error (puede ser NULL)
+ * @param tam_buffer_error Tamaño del buffer de error
+ * @param buffer_datos Buffer para retornar datos leídos (solo READ, puede ser NULL)
+ * @param tam_buffer_datos Tamaño del buffer de datos
  * @return 0 si fue exitoso, -1 en caso de error
  */
 int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_operacion_t tipo,
                                    const parametros_operacion_t* params, t_log* logger,
-                                   const char* nombre_operacion);
+                                   const char* nombre_operacion, char* buffer_error, size_t tam_buffer_error,
+                                   char* buffer_datos, size_t tam_buffer_datos);
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_OPERACIONES_H
