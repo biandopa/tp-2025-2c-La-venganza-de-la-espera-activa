@@ -1104,12 +1104,12 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
 
             // Log obligatorio - Asignar Marco (en cargar_escritura_en_memoria)
             log_info(logger,
-                     "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: (interno)",
-                     query_id, bloque_libre, pagina, file_tag);
+                     "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, bloque_libre, pagina, file, tag);
 
             // Log obligatorio - Bloque ingresado en Memoria (en cargar_escritura_en_memoria)
-            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: (interno) - Pagina: %d - Marco: %d",
-                     query_id, file_tag, pagina, bloque_libre);
+            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                     query_id, file, tag, pagina, bloque_libre);
 
             if (victima->file_tag) free(victima->file_tag);
             free(victima);
