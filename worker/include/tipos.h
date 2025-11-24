@@ -87,6 +87,7 @@ typedef struct {
     int bloque;           // número de marco (posición en memoria física)
     bool bit_modificado;   // 0  no modificado // 1 modificado
     bool bit_uso;          // 0  no modificado // 1 modificado
+    char* file_tag;        // file:tag al que pertenece esta página (ej: "archivo:etiqueta")
 } t_entrada_pagina;
 
 
