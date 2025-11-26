@@ -602,8 +602,8 @@ void* recibir_mensaje_worker(void* args)
 
         // Preparar respuesta para enviar al Query Control
         t_respuesta_master respuesta;
-        memset(&respuesta, 0, sizeof(t_respuesta_master));  // Inicializar a ceros
-        
+        memset(&respuesta, 0, sizeof(t_respuesta_master)); // Inicializar a ceros
+
         strncpy(respuesta.tipo, tipo_mensaje, sizeof(respuesta.tipo) - 1);
         respuesta.tipo[sizeof(respuesta.tipo) - 1] = '\0';
 

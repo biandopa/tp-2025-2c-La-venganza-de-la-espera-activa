@@ -725,6 +725,32 @@ int crear_hard_links_logicos(t_filesystem* fs, t_file_metadata* metadata, t_log*
 
         snprintf(logical_path, sizeof(logical_path), "%s/%06d.dat", logical_blocks_dir, i);
 
+        // Verificar si el bloque físico existe; si no, crearlo con ceros
+        if (access(physical_path, F_OK) != 0)
+        {
+            log_warning(logger, "Bloque físico %d no existe, creándolo con contenido de ceros", *block_num);
+            
+            // Crear bloque físico con contenido de ceros
+            char* contenido_ceros = calloc(fs->superblock->block_size, sizeof(char));
+            if (contenido_ceros == NULL)
+            {
+                log_error(logger, "Error al asignar memoria para contenido de ceros");
+                return -1;
+            }
+            
+            // Llenar con caracteres '0' en lugar de null bytes
+            memset(contenido_ceros, '0', fs->superblock->block_size);
+            
+            if (escribir_bloque_fisico(fs, *block_num, contenido_ceros, fs->superblock->block_size, logger) != 0)
+            {
+                log_error(logger, "Error al crear bloque físico %d", *block_num);
+                free(contenido_ceros);
+                return -1;
+            }
+            
+            free(contenido_ceros);
+        }
+
         // Eliminar link existente si existe
         unlink(logical_path);
 
