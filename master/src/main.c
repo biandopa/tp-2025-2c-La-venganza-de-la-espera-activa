@@ -19,22 +19,26 @@
 t_master_estado* estado_global = NULL;
 char algoritmo[32]; // Variable global para el algoritmo de planificación
 
-void manejar_signal(const int signal) {
+void manejar_signal(const int signal)
+{
     if (estado_global != NULL)
     {
         log_debug(estado_global->logger, "## Señal %d recibida, iniciando shutdown graceful...", signal);
         estado_global->running = 0;
 
         // Cerrar socket servidor para interrumpir accept() bloqueante
-        if (estado_global->server_fd != -1) {
+        if (estado_global->server_fd != -1)
+        {
             close(estado_global->server_fd);
             estado_global->server_fd = -1;
         }
     }
 }
 
-int main(const int argc, char* argv[]) {
-    if (argc < 2) {
+int main(const int argc, char* argv[])
+{
+    if (argc < 2)
+    {
         printf("Falta el argumento!! Este es: [archivo_config]\n");
         return EXIT_FAILURE;
     }
@@ -44,7 +48,8 @@ int main(const int argc, char* argv[]) {
     snprintf(config_file, sizeof(config_file), "configs/%s", argv[1]);
 
     t_config* config = config_create(config_file);
-    if (config == NULL) {
+    if (config == NULL)
+    {
         printf("Error al leer archivo de configuración: %s\n", config_file);
         return EXIT_FAILURE;
     }
@@ -55,8 +60,11 @@ int main(const int argc, char* argv[]) {
     strcpy(algoritmo, config_get_string_value(config, "ALGORITMO_PLANIFICACION"));
 
     // Logger
-    t_log* logger = log_create("master.log", "MASTER", 1, log_level_from_string(log_level));
-    if (logger == NULL) {
+    char logger_name[150];
+    snprintf(logger_name, sizeof(logger_name), "master-%s.log", argv[1]);
+    t_log* logger = log_create(logger_name, "MASTER", 1, log_level_from_string(log_level));
+    if (logger == NULL)
+    {
         printf("Error al crear el logger\n");
         config_destroy(config);
         return EXIT_FAILURE;
@@ -64,7 +72,8 @@ int main(const int argc, char* argv[]) {
 
     // Socket servidor
     const int server_fd = crear_servidor(puerto_escucha, BACKLOG, logger);
-    if (server_fd == -1) {
+    if (server_fd == -1)
+    {
         config_destroy(config);
         log_destroy(logger);
         return EXIT_FAILURE;
@@ -77,7 +86,8 @@ int main(const int argc, char* argv[]) {
 
     // Inicializar estado del Master
     t_master_estado* estado = inicializar_master_estado(server_fd, logger);
-    if (estado == NULL) {
+    if (estado == NULL)
+    {
         cerrar_socket(server_fd, logger);
         config_destroy(config);
         log_destroy(logger);
@@ -89,12 +99,15 @@ int main(const int argc, char* argv[]) {
     pthread_create(&planificador_thread, NULL, loop_planificacion, estado);
 
     // Lanzar hilo de aging solo si corresponde
-    if (strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo_aging > 0) {
-        intervalo_aging_ms = tiempo_aging;  // variable global
+    if (strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo_aging > 0)
+    {
+        intervalo_aging_ms = tiempo_aging; // variable global
         pthread_t aging_thread;
         pthread_create(&aging_thread, NULL, loop_aging, estado);
         log_debug(logger, "## Aging activado cada %d ms", tiempo_aging);
-    } else {
+    }
+    else
+    {
         log_debug(logger, "## Aging desactivado");
     }
 
@@ -104,11 +117,14 @@ int main(const int argc, char* argv[]) {
     signal(SIGTERM, manejar_signal); // kill
 
     // Bucle principal para aceptar conexiones de Query Control
-    while (estado->running) {
+    while (estado->running)
+    {
         // Aceptar nueva conexión (bloqueante por la función accept)
         const int cliente_fd = aceptar_conexion(server_fd, logger);
-        if (cliente_fd == -1) {
-            if (estado->running) {
+        if (cliente_fd == -1)
+        {
+            if (estado->running)
+            {
                 log_error(logger, "Error al aceptar conexión de Query Control");
             }
             continue;
@@ -116,7 +132,8 @@ int main(const int argc, char* argv[]) {
 
         // Crear argumentos para el thread
         t_thread_args* args = malloc(sizeof(t_thread_args));
-        if (args == NULL) {
+        if (args == NULL)
+        {
             log_error(logger, "Error al asignar memoria para argumentos del thread");
             cerrar_socket(cliente_fd, logger);
             continue;
@@ -136,7 +153,8 @@ int main(const int argc, char* argv[]) {
         const int resultado = pthread_create(&nuevo_thread, &attr, manejar_conexion_cliente, args);
         pthread_attr_destroy(&attr);
 
-        if (resultado != 0) {
+        if (resultado != 0)
+        {
             log_error(logger, "Error al crear thread para nueva conexión (errno: %d)", resultado);
             free(args);
             cerrar_socket(cliente_fd, logger);
@@ -150,13 +168,13 @@ int main(const int argc, char* argv[]) {
 
     // Cerrar socket servidor
     cerrar_socket(server_fd, logger);
-    
+
     // Limpiar cola de queries
     cola_destroy();
-    
+
     // Limpiar estado del Master
     destruir_master_estado(estado);
-    
+
     config_destroy(config);
     log_destroy(logger);
 
