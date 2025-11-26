@@ -41,6 +41,7 @@ t_query* crear_query(const char* archivo_query, const int prioridad, const int c
     pthread_mutex_init(&nueva_query->mutex_finalizacion, NULL);
     pthread_cond_init(&nueva_query->cond_finalizacion, NULL);
     nueva_query->finalizada = 0;
+    nueva_query->monitor_thread_creado = 0;
     
     return nueva_query;
 }

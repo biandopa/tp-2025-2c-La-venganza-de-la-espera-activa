@@ -39,6 +39,8 @@ struct t_query
     pthread_mutex_t mutex_finalizacion; // Mutex para sincronización de finalización
     pthread_cond_t cond_finalizacion; // Variable de condición para notificar finalización
     int finalizada; // Flag para indicar si la query finalizó (1) o no (0)
+    pthread_t monitor_thread_id; // Thread ID del monitor de conexión
+    int monitor_thread_creado; // Flag para saber si el monitor thread fue creado (1) o no (0)
 };
 
 /* ----------------------- Conexiones ---------------------------------- */

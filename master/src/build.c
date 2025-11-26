@@ -437,7 +437,6 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     free(mensaje);
 
     // Crear thread monitor para detectar desconexiones del Query Control
-    pthread_t monitor_thread;
     t_monitor_args* monitor_args = malloc(sizeof(t_monitor_args));
     if (monitor_args != NULL)
     {
@@ -445,26 +444,23 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
         monitor_args->query = nueva_query;
         monitor_args->estado = estado;
 
-        pthread_attr_t attr_monitor;
-        pthread_attr_init(&attr_monitor);
-        pthread_attr_setdetachstate(&attr_monitor, PTHREAD_CREATE_DETACHED);
-
-        if (pthread_create(&monitor_thread, &attr_monitor, monitor_query_control_connection, monitor_args) != 0)
+        if (pthread_create(&nueva_query->monitor_thread_id, NULL, monitor_query_control_connection, monitor_args) != 0)
         {
             log_error(estado->logger, "Error al crear thread monitor para Query Control (FD: %d)",
                       conexion->cliente_fd);
             free(monitor_args);
+            nueva_query->monitor_thread_creado = 0;
         }
         else
         {
             log_debug(estado->logger, "Thread monitor creado para Query Control (FD: %d)", conexion->cliente_fd);
+            nueva_query->monitor_thread_creado = 1;
         }
-
-        pthread_attr_destroy(&attr_monitor);
     }
     else
     {
         log_error(estado->logger, "Error al asignar memoria para argumentos del thread monitor");
+        nueva_query->monitor_thread_creado = 0;
     }
 
     // Esperar a que la query finalice usando variable de condición
@@ -476,6 +472,14 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     pthread_mutex_unlock(&nueva_query->mutex_finalizacion);
 
     log_debug(estado->logger, "## Query ID %d finalizada, cerrando conexión con Query Control", nueva_query->id);
+
+    // Esperar a que el thread monitor termine antes de destruir la query
+    if (nueva_query->monitor_thread_creado)
+    {
+        log_debug(estado->logger, "## Esperando a que el thread monitor termine para Query ID %d", nueva_query->id);
+        pthread_join(nueva_query->monitor_thread_id, NULL);
+        log_debug(estado->logger, "## Thread monitor terminado para Query ID %d", nueva_query->id);
+    }
 
     // Limpiar recursos de la conexión
     conexion->activa = 0;
