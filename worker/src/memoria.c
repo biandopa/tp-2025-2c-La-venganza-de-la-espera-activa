@@ -5,6 +5,34 @@
 #include <commons/collections/list.h>
 #include "../include/operaciones.h"
 
+void destruir_entrada_pagina(t_entrada_pagina* entrada) {
+    if (entrada == NULL) {
+        return;
+    }
+    if (entrada->file_tag != NULL) {
+        free(entrada->file_tag);
+    }
+    free(entrada);
+}
+
+void destruir_tabla_paginas(t_tabla_paginas* tabla) {
+    if (tabla == NULL) {
+        return;
+    }
+    
+    // Liberar el file_tag
+    if (tabla->file_tag != NULL) {
+        free(tabla->file_tag);
+    }
+    
+    // Destruir la lista de páginas y sus elementos
+    if (tabla->paginas != NULL) {
+        list_destroy_and_destroy_elements(tabla->paginas, (void(*)(void*))destruir_entrada_pagina);
+    }
+    
+    free(tabla);
+}
+
 /**
  * @brief Parsea un file_tag en sus componentes file y tag
  * @param file_tag String con formato "file:tag"
