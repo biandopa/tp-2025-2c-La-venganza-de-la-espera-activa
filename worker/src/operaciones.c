@@ -99,7 +99,7 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
     }
 
     // Recibir respuesta del Storage
-    char respuesta[512];
+    char respuesta[1024];
     const ssize_t bytes_recibidos = recibir_respuesta_de_storage(conexion_storage, respuesta, sizeof(respuesta), logger);
     if (bytes_recibidos <= 0) {
         log_error(logger, "Error al recibir respuesta de %s del Storage", nombre_operacion);
