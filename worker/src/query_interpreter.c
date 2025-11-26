@@ -757,7 +757,8 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
 
         // Leer contenido desde memoria física
         void* origen = memoria->memoria + (entrada->bloque * tam_pagina);
-        char* contenido = malloc(tam_pagina);
+        // Asignar tam_pagina + 1 para agregar null terminator
+        char* contenido = malloc(tam_pagina + 1);
         if (contenido == NULL)
         {
             log_error(estado->logger, "FLUSH: falla alloc contenido para página %d", entrada->numero_pagina);
@@ -765,6 +766,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
             break;
         }
         memcpy(contenido, origen, tam_pagina);
+        contenido[tam_pagina] = '\0'; // Agregar null terminator
 
         // Construir parámetros para WRITE al Storage
         parametros_operacion_t params_write = {
