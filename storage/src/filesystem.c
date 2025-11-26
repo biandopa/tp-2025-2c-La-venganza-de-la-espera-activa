@@ -687,9 +687,20 @@ int guardar_metadatos_archivo(t_filesystem* fs, t_file_metadata* metadata, t_log
     snprintf(tamaño_str, sizeof(tamaño_str), "%d", metadata->tamaño);
     config_set_value(config, "TAMAÑO", tamaño_str);
 
-    // Escribir lista de bloques
-    char blocks_str[1024] = "[";
-    for (int i = 0; i < list_size(metadata->blocks); i++)
+    // Escribir lista de bloques usando memoria dinámica
+    // Calcular tamaño necesario: cada bloque puede ocupar hasta 6 caracteres (",9999") + "[]" + null terminator
+    int num_bloques = list_size(metadata->blocks);
+    size_t blocks_str_size = 2 + (num_bloques * 6) + 1; // "[" + bloques + "]" + '\0'
+    char* blocks_str = malloc(blocks_str_size);
+    if (blocks_str == NULL)
+    {
+        log_error(logger, "Error al asignar memoria para blocks_str");
+        config_destroy(config);
+        return -1;
+    }
+    
+    strcpy(blocks_str, "[");
+    for (int i = 0; i < num_bloques; i++)
     {
         const int* block_num = list_get(metadata->blocks, i);
         char block_str[16];
@@ -698,6 +709,7 @@ int guardar_metadatos_archivo(t_filesystem* fs, t_file_metadata* metadata, t_log
     }
     strcat(blocks_str, "]");
     config_set_value(config, "BLOCKS", blocks_str);
+    free(blocks_str);
 
     // Escribir estado
     const char* estado_str = (metadata->estado == ESTADO_COMMITED) ? "COMMITED" : "WORK_IN_PROGRESS";
