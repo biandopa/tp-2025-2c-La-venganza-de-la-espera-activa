@@ -206,11 +206,6 @@ int main(const int argc, char* argv[])
 
         const int resultado_ejecucion = ejecutar_query(estado, query, instrucciones);
 
-        // El thread listener está detached y terminará automáticamente cuando:
-        // 1. Detecte un desalojo (ya procesado)
-        // 2. El proceso termine (el sistema lo limpia)
-        // No necesitamos sincronización adicional
-
         // Verificar tipo de resultado
         if (resultado_ejecucion == -2)
         {
@@ -255,6 +250,15 @@ int main(const int argc, char* argv[])
             log_debug(logger, "## Query %d finalizada exitosamente", mensaje_recibido.query_id);
         }
 
+        // Esperar a que el thread listener termine ANTES de liberar la query
+        if (estado->listener_thread_activo)
+        {
+            log_debug(logger, "Esperando a que el thread listener termine para Query %d...", mensaje_recibido.query_id);
+            pthread_join(estado->listener_thread_id, NULL);
+            estado->listener_thread_activo = 0;
+            log_debug(logger, "Thread listener finalizado para Query %d", mensaje_recibido.query_id);
+        }
+
         // Liberar instrucciones
         for (int i = 0; instrucciones[i] != NULL; i++)
         {
@@ -281,14 +285,6 @@ int main(const int argc, char* argv[])
     {
         cerrar_conexion_master(estado->conexion_master, logger);
         estado->conexion_master = NULL;
-    }
-    
-    // Esperar a que el thread listener termine antes de destruir el logger
-    if (estado->listener_thread_activo)
-    {
-        log_debug(logger, "Esperando a que el thread listener termine...");
-        pthread_join(estado->listener_thread_id, NULL);
-        log_debug(logger, "Thread listener finalizado");
     }
 
     // Limpiar recursos
