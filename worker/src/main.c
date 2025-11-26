@@ -180,19 +180,19 @@ int main(const int argc, char* argv[])
             listener_args->logger = logger;
             listener_args->estado = estado;
 
-            pthread_t listener_thread;
             pthread_attr_t attr_listener;
             pthread_attr_init(&attr_listener);
-            pthread_attr_setdetachstate(&attr_listener, PTHREAD_CREATE_DETACHED);
 
-            if (pthread_create(&listener_thread, &attr_listener, listener_desalojos_master, listener_args) != 0)
+            if (pthread_create(&estado->listener_thread_id, &attr_listener, listener_desalojos_master, listener_args) != 0)
             {
                 log_error(logger, "Error al crear thread listener para Query %d", mensaje_recibido.query_id);
                 free(listener_args);
                 listener_args = NULL;
+                estado->listener_thread_activo = 0;
             }
             else
             {
+                estado->listener_thread_activo = 1;
                 log_debug(logger, "Thread listener creado para Query %d", mensaje_recibido.query_id);
             }
 
@@ -201,6 +201,7 @@ int main(const int argc, char* argv[])
         else
         {
             log_error(logger, "Error al asignar memoria para argumentos del thread listener");
+            estado->listener_thread_activo = 0;
         }
 
         const int resultado_ejecucion = ejecutar_query(estado, query, instrucciones);
@@ -280,6 +281,14 @@ int main(const int argc, char* argv[])
     {
         cerrar_conexion_master(estado->conexion_master, logger);
         estado->conexion_master = NULL;
+    }
+    
+    // Esperar a que el thread listener termine antes de destruir el logger
+    if (estado->listener_thread_activo)
+    {
+        log_debug(logger, "Esperando a que el thread listener termine...");
+        pthread_join(estado->listener_thread_id, NULL);
+        log_debug(logger, "Thread listener finalizado");
     }
 
     // Limpiar recursos

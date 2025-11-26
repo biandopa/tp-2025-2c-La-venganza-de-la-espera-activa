@@ -124,6 +124,10 @@ struct t_worker_estado {
     
     // Error handling
     char ultimo_error[256];  // Último mensaje de error del Storage
+    
+    // Thread management
+    pthread_t listener_thread_id;  // ID del thread listener de desalojos
+    int listener_thread_activo;    // Flag: 1 si hay thread activo, 0 si no
 };
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H
