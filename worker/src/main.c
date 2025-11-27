@@ -101,17 +101,28 @@ int main(const int argc, char* argv[])
     {
         // Recibir mensaje del Master con información de la query
         t_mensaje_de_master mensaje_recibido;
-        const int resultado = recibir_mensaje_de_master(estado->conexion_master->master_fd, &mensaje_recibido, logger);
+        int resultado = 0;
 
-        if (resultado == -2)
+        // Si el listener dejó un mensaje pendiente, usarlo en lugar de leer del socket
+        if (estado->hay_mensaje_pendiente)
         {
-            log_info(logger, "Master cerró la conexión");
-            break;
+            mensaje_recibido = estado->mensaje_pendiente;
+            estado->hay_mensaje_pendiente = 0;
         }
-        if (resultado == -1)
+        else
         {
-            log_error(logger, "Error al recibir mensaje del Master");
-            break;
+            resultado = recibir_mensaje_de_master(estado->conexion_master->master_fd, &mensaje_recibido, logger);
+
+            if (resultado == -2)
+            {
+                log_info(logger, "Master cerró la conexión");
+                break;
+            }
+            if (resultado == -1)
+            {
+                log_error(logger, "Error al recibir mensaje del Master");
+                break;
+            }
         }
 
         // Verificar si es un mensaje de desalojo antes de iniciar ejecución

@@ -35,9 +35,13 @@ t_worker_estado* inicializar_worker_estado(t_log* logger, const char* worker_id,
 
     // Inicializar buffer de error
     estado->ultimo_error[0] = '\0';
-    
+
     // Inicializar thread management
     estado->listener_thread_activo = 0;
+
+    // Inicializar mensaje pendiente del listener
+    estado->hay_mensaje_pendiente = 0;
+    memset(&estado->mensaje_pendiente, 0, sizeof(estado->mensaje_pendiente));
 
     // Inicializar memoria interna
     estado->memoria_interna = crear_memoria_interna(tam_memoria, tam_pagina, algoritmo_reemplazo, logger);
@@ -90,12 +94,12 @@ void destruir_worker_estado(t_worker_estado* estado) {
             free(mem->algoritmo);
         }
         if (mem->paginasOrdenadas != NULL) {
-            // Destruir lista con todos sus elementos
-            list_destroy_and_destroy_elements(mem->paginasOrdenadas, free);
+            // Solo destruir la lista, no sus elementos (se liberan en tabla_de_paginas)
+            list_destroy(mem->paginasOrdenadas);
         }
         if (mem->tabla_de_paginas != NULL) {
-            // Usar dictionary_destroy que libera las tablas de páginas y sus listas
-            dictionary_destroy_and_destroy_elements(mem->tabla_de_paginas, free);
+            // Usar el destructor apropiado para las tablas de páginas
+            dictionary_destroy_and_destroy_elements(mem->tabla_de_paginas, (void(*)(void*))destruir_tabla_paginas);
         }
         free(mem);
     }
