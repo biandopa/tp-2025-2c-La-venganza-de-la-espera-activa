@@ -118,12 +118,12 @@ int cola_remove_by_id(int query_id)
             free(actual);
 
             // Decrementar el semáforo ya que removimos una query
-            int sem_value;
+            /* int sem_value;
             sem_getvalue(&cola_ready.semaforo_queries, &sem_value);
             if (sem_value > 0)
             {
                 sem_wait(&cola_ready.semaforo_queries);
-            }
+            } */
 
             pthread_mutex_unlock(&cola_ready.lock);
             return 0; // Éxito
@@ -183,35 +183,35 @@ void* loop_planificacion(void* arg)
         // Esperar hasta que haya una query disponible (bloqueo eficiente)
         sem_wait(&cola_ready.semaforo_queries);
 
-        t_query* query = cola_pop();
-        if (!query)
+        if (strcmp(algoritmo, "PRIORIDADES") == 0)
         {
-            // Esto puede pasar en casos de race condition, simplemente continuar
-            continue;
-        }
+            pthread_mutex_lock(&cola_ready.lock);
+            nodo_t* n = cola_ready.head;
+            if (!n)
+            {
+                pthread_mutex_unlock(&cola_ready.lock);
+                continue;
+            }
+            t_query* query = n->query;
 
-        // Verificar si la query fue marcada como finalizada (Query Control desconectado)
-        pthread_mutex_lock(&query->mutex_finalizacion);
-        int query_finalizada = query->finalizada;
-        pthread_mutex_unlock(&query->mutex_finalizacion);
-        
-        if (query_finalizada)
-        {
-            // La query fue cancelada/finalizada, no la procesamos
-            log_debug(logger, "Query %d fue finalizada antes de ser asignada, omitiendo", query->id);
-            continue;
-        }
+            // Verificar si la query fue marcada como finalizada (Query Control desconectado)
+            pthread_mutex_lock(&query->mutex_finalizacion);
+            int query_finalizada = query->finalizada;
+            pthread_mutex_unlock(&query->mutex_finalizacion);
 
-        // Si no hay workers libres, esperar hasta que uno se libere
-        //pthread_mutex_lock(&cola_ready.mutex_workers);
-        sem_wait(&cola_ready.semaforo_workers);
+            if (query_finalizada)
+            {
+                // La query fue cancelada/finalizada, no la procesamos
+                log_debug(logger, "Query %d fue finalizada antes de ser asignada, omitiendo", query->id);
+                pthread_mutex_unlock(&cola_ready.lock);
+                continue;
+            }
 
-        int worker_libre = obtener_worker_libre();
-        while (worker_libre == -1)
-        {
-            // Para PRIORIDADES, intentar desalojar
-            if (strcmp(algoritmo, "PRIORIDADES") == 0)
-            {             
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            int worker_libre = obtener_worker_libre();
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
+            while (worker_libre == -1)
+            {
                 // Revisar desalojos según prioridad
                 int worker_a_desalojar = buscar_worker_menor_prioridad(query->prioridad);
                 if (worker_a_desalojar != -1)
@@ -225,38 +225,86 @@ void* loop_planificacion(void* arg)
                     else
                     {
                         // Error al desalojar, encolar y reintentar desde el principio
-                        encolar_prioridad(query);
-                        query = NULL; // Marcar que ya no procesamos esta query
+                        //encolar_prioridad(query);
                         break;
                     }
                 }
                 // No se puede desalojar, encolar y reintentar desde el principio
-                encolar_prioridad(query);
-                query = NULL; // Marcar que ya no procesamos esta query
+                //encolar_prioridad(query);
                 break;
             }
-            // FIFO: esperar a que se libere un worker sin reencolar (manteniendo la query fuera de la cola)
-            sem_wait(&cola_ready.semaforo_workers);
-            worker_libre = obtener_worker_libre();
-        }
-        //pthread_mutex_unlock(&cola_ready.mutex_workers);
-        
-        // Si la query fue reencolada (por PRIORIDADES), pasar a la siguiente iteración
-        if (query == NULL)
-        {
-            continue;
-        }
 
-        // Asignar worker y cambiar estado a EXEC
-        if (asignar_query_a_worker(query, worker_libre, logger) == 0)
-        {
-            log_debug(logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d", query->id, worker_libre);
+            if (worker_libre == -1)
+            {
+                // No se pudo obtener un worker libre ni desalojar
+                pthread_mutex_unlock(&cola_ready.lock);
+                continue;
+            }
+
+            pthread_mutex_unlock(&cola_ready.lock);
+
+            // Sacar la query de la cola
+            int result = cola_remove_by_id(query->id);
+            if (result == -1)
+            {
+                // Si por alguna condición de carrera no hay query, devuelvo el worker al semáforo
+                continue;
+            }
+
+            // Asignar worker y cambiar estado a EXEC
+            if (asignar_query_a_worker(query, worker_libre, logger) == 0)
+            {
+                log_info(logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d", query->id, worker_libre);
+            }
+            else
+            {
+                log_error(logger, "Error al asignar worker a la query ID %d", query->id);
+                // En caso de error, reencolar la query
+                cola_push(query);
+            }
         }
         else
         {
-            log_error(logger, "Error al asignar worker a la query ID %d", query->id);
-            // En caso de error, reencolar la query
-            cola_push(query);
+            // FIFO por defecto
+            // Si no hay workers libres, esperar hasta que uno se libere
+            sem_wait(&cola_ready.semaforo_workers);
+
+            t_query* query = cola_pop();
+            if (!query)
+            {
+                // Si por alguna condición de carrera no hay query, devuelvo el worker al semáforo
+                sem_post(&cola_ready.semaforo_workers);
+                continue;
+            }
+
+            // Verificar si la query fue marcada como finalizada (Query Control desconectado)
+            pthread_mutex_lock(&query->mutex_finalizacion);
+            int query_finalizada = query->finalizada;
+            pthread_mutex_unlock(&query->mutex_finalizacion);
+
+            if (query_finalizada)
+            {
+                sem_post(&cola_ready.semaforo_workers);
+                // La query fue cancelada/finalizada, no la procesamos
+                log_debug(logger, "Query %d fue finalizada antes de ser asignada, omitiendo", query->id);
+                continue;
+            }
+
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            int worker_libre = obtener_worker_libre();
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
+
+            // Asignar worker y cambiar estado a EXEC
+            if (asignar_query_a_worker(query, worker_libre, logger) == 0)
+            {
+                log_debug(logger, "## Query ID %d pasa de READY a EXEC - Worker asignado: %d", query->id, worker_libre);
+            }
+            else
+            {
+                log_error(logger, "Error al asignar worker a la query ID %d", query->id);
+                // En caso de error, reencolar la query
+                cola_push(query);
+            }
         }
     }
 
