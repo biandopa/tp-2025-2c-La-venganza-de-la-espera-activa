@@ -4,6 +4,7 @@
 #include <string.h>
 #include "../../utils/include/conexiones.h"
 #include "../../utils/include/id_manager.h"
+#include "../include/planificador.h"
 #include "../include/serializacion.h"
 
 // Declaración extern del estado global del master
@@ -152,6 +153,11 @@ int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
             query->worker_asignado = -1;
             pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
             
+            // Despertar al planificador para que asigne queries pendientes en READY
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            sem_post(&cola_ready.semaforo_workers);
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
+            
             // Revertir estado de la query
             cambiar_estado_query(query, ESTADO_READY, logger);
             
@@ -167,6 +173,11 @@ int asignar_query_a_worker(t_query* query, const int worker_id, t_log* logger) {
         worker->query_asignada = NULL;
         query->worker_asignado = -1;
         pthread_mutex_unlock(&estado_global->mutex_conexiones_worker);
+        
+        // Despertar al planificador para que asigne queries pendientes en READY
+        pthread_mutex_lock(&cola_ready.mutex_workers);
+        sem_post(&cola_ready.semaforo_workers);
+        pthread_mutex_unlock(&cola_ready.mutex_workers);
     }
 
     return resultado;

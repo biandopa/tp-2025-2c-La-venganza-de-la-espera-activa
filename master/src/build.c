@@ -207,6 +207,11 @@ void* manejar_conexion_cliente(void* arg)
             int cantidad_workers = list_size(estado->conexiones_activas_worker);
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
+            // Señalizar que hay un worker libre nuevo
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            sem_post(&cola_ready.semaforo_workers);
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
+
             // Log obligatorio - Conexión de Worker
             log_info(estado->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d",
                      nueva_conexion->worker_id, cantidad_workers);
@@ -353,6 +358,12 @@ void* monitor_query_control_connection(void* arg)
                     if (strcmp(query->estado, ESTADO_EXEC) == 0)
                     {
                         desalojar_worker(query->worker_asignado, "DESCONEXION");
+                    }
+                    // Si está en READY, removerla de la cola READY
+                    else if (strcmp(query->estado, ESTADO_READY) == 0)
+                    {
+                        // Remover de la cola READY antes de destruirla
+                        cola_remove_by_id(query_id);
                     }
 
                     // NO cambiar el estado aquí - el thread principal llamará a destruir_query
@@ -530,6 +541,11 @@ void* recibir_mensaje_worker(void* args)
                           conexion->worker_id, conexion->cliente_fd);
             }
 
+            // Marcar worker como inactivo INMEDIATAMENTE para evitar que el planificador le asigne queries
+            pthread_mutex_lock(&estado->mutex_conexiones_worker);
+            conexion->activa = 0;
+            pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+
             // Si el worker tenía una query asignada, finalizarla con error
             if (conexion->query_asignada != NULL)
             {
@@ -560,16 +576,52 @@ void* recibir_mensaje_worker(void* args)
                 query->worker_asignado = -1;
                 conexion->query_asignada = NULL;
 
-                // Obtener cantidad de workers restantes
+                // Despertar al planificador para que asigne queries pendientes en READY
+                pthread_mutex_lock(&cola_ready.mutex_workers);
+                sem_post(&cola_ready.semaforo_workers);
+                pthread_mutex_unlock(&cola_ready.mutex_workers);
+
+                // Obtener cantidad de workers restantes (contar solo activos)
                 pthread_mutex_lock(&estado->mutex_conexiones_worker);
-                int cantidad_workers = list_size(estado->conexiones_activas_worker) - 1;
-                // -1 porque aún no removimos este
+                int cantidad_workers = 0;
+                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++)
+                {
+                    t_conexion_worker* w = list_get(estado->conexiones_activas_worker, i);
+                    if (w != NULL && w->activa)
+                    {
+                        cantidad_workers++;
+                    }
+                }
                 pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
                 // Log obligatorio
                 log_info(estado->logger,
                          "## Se desconecta el Worker %s - Se finaliza la Query %d - Cantidad total de Workers: %d",
                          worker_id_str, query_id, cantidad_workers);
+            }
+            else
+            {
+                // Worker se desconectó sin query asignada
+                char worker_id_str[16];
+                strncpy(worker_id_str, conexion->worker_id, sizeof(worker_id_str) - 1);
+                worker_id_str[sizeof(worker_id_str) - 1] = '\0';
+                
+                // Obtener cantidad de workers restantes (contar solo activos)
+                pthread_mutex_lock(&estado->mutex_conexiones_worker);
+                int cantidad_workers = 0;
+                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++)
+                {
+                    t_conexion_worker* w = list_get(estado->conexiones_activas_worker, i);
+                    if (w != NULL && w->activa)
+                    {
+                        cantidad_workers++;
+                    }
+                }
+                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+                
+                log_info(estado->logger,
+                         "## Se desconecta el Worker %s - Cantidad total de Workers: %d",
+                         worker_id_str, cantidad_workers);
             }
 
             break;
@@ -680,6 +732,11 @@ void* recibir_mensaje_worker(void* args)
             pthread_mutex_lock(&estado->mutex_conexiones_worker);
             conexion->query_asignada = NULL;
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+            
+            // Despertar al planificador para que asigne queries pendientes en READY
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            sem_post(&cola_ready.semaforo_workers);
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
 
             query->worker_asignado = -1;
         }

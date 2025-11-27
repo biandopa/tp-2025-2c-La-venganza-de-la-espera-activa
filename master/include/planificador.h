@@ -16,6 +16,8 @@ typedef struct {
     nodo_t* tail;
     pthread_mutex_t lock;
     sem_t semaforo_queries; // Semáforo para señalizar nuevas queries disponibles
+    pthread_mutex_t mutex_workers;
+    sem_t semaforo_workers; // Semáforo para señalizar workers libres
 } cola_t;
 extern cola_t cola_ready;
 // Variable global para el algoritmo de planificación
@@ -46,6 +48,13 @@ void cola_push(t_query* q);
  * @return Retorna un puntero a la query extraída, o NULL si la cola está vacía
  */
 t_query* cola_pop();
+
+/**
+ * @brief Remueve una query específica de la cola READY por su ID
+ * @param query_id ID de la query a remover
+ * @return 0 si fue removida exitosamente, -1 si no se encontró
+ */
+int cola_remove_by_id(int query_id);
 
 /**
  * @brief Loop de planificación que se ejecuta en un hilo aparte
