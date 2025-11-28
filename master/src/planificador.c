@@ -216,7 +216,6 @@ void* loop_planificacion(void* arg)
 
             while (worker_libre == -1)
             {
-                log_info(logger, "No hay workers libres, revisando desalojos según prioridad");
                 // Revisar desalojos según prioridad
                 int posicion_worker = buscar_worker_menor_prioridad(query->prioridad);
                 if (posicion_worker != -1)
@@ -240,7 +239,6 @@ void* loop_planificacion(void* arg)
                 }
                 // No se puede desalojar, encolar y reintentar desde el principio
                 //encolar_prioridad(query);
-                log_error(logger, "No se puede desalojar worker %d", posicion_worker);
                 break;
             }
 
@@ -255,10 +253,6 @@ void* loop_planificacion(void* arg)
                 if (desalojo_solicitado)
                 {
                     log_info(logger, "Se pidió desalojo de un Worker; se reintentará asignar cuando se libere");
-                }
-                else
-                {
-                    log_error(logger, "No se pudo obtener un worker libre ni desalojar");
                 }
                 continue;
             }
