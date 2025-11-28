@@ -389,7 +389,8 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
                 .tamanio = memoria->tam_pagina
             };
 
-            char datos_storage[memoria->tam_pagina];
+            // +1 para permitir el terminador '\0' que agrega el Storage en OP_READ
+            char datos_storage[memoria->tam_pagina + 1];
             memset(datos_storage, 0, sizeof(datos_storage));
 
             if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
@@ -505,7 +506,8 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
                 .tamanio = memoria->tam_pagina
             };
 
-            char datos_storage[memoria->tam_pagina];
+            // +1 para permitir el terminador '\0' que agrega el Storage en OP_READ
+            char datos_storage[memoria->tam_pagina + 1];
             memset(datos_storage, 0, sizeof(datos_storage));
 
             if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
@@ -556,9 +558,32 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     strncpy(resultado.estado, "OK", sizeof(resultado.estado) - 1);
     resultado.estado[sizeof(resultado.estado) - 1] = '\0';
 
-    // Formato: "file:tag|contenido" para que el Master pueda separar el archivo del contenido
-    snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|%.*s",
-             file_tag, bytes_leidos_total, buffer_completo);
+    // Formato: "file:tag|contenido" para que el Master pueda separar el archivo del contenido.
+    // IMPORTANTE: no usar directamente "%.*s" con buffer_completo porque podría contener bytes '\0'
+    // intermedios (relleno de página), lo que cortaría el string antes de tiempo.
+    // Armamos el resultado manualmente, copiando exactamente bytes_leidos_total bytes.
+    int offset = snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|", file_tag);
+    if (offset < 0) offset = 0;
+    if (offset >= (int)sizeof(resultado.resultado))
+    {
+        // No hay espacio para contenido, devolvemos solo el file:tag
+        resultado.resultado[sizeof(resultado.resultado) - 1] = '\0';
+    }
+    else
+    {
+        int max_copiables = (int)sizeof(resultado.resultado) - 1 - offset;
+        int a_copiar = (bytes_leidos_total < max_copiables) ? bytes_leidos_total : max_copiables;
+
+        for (int i = 0; i < a_copiar; i++)
+        {
+            char c = buffer_completo[i];
+            // Si hubiera algún '\0' dentro de la página/leído, lo reemplazamos por '0'
+            // para que el contenido resultante sea visible en los logs y no corte el string.
+            if (c == '\0') c = '0';
+            resultado.resultado[offset + i] = c;
+        }
+        resultado.resultado[offset + a_copiar] = '\0';
+    }
 
     // Enviar el resultado al Master
     if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0)
