@@ -734,6 +734,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
 
     int tam_pagina = memoria->tam_pagina;
     int resultado_global = 0;
+    bool flush_rechazado_por_commited = false;
 
     // Lee el contenido de cada página modificada y envía WRITE al Storage
     // IMPORTANTE: NO marcamos bit_modificado aquí, solo después del FLUSH exitoso
@@ -779,6 +780,16 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
         if (r != 0)
         {
             log_error(estado->logger, "FLUSH: Error al escribir página %d en Storage", entrada->numero_pagina);
+
+            // Si el Storage rechazó la escritura porque el File:Tag está COMMITED,
+            // marcamos las páginas como no modificadas para no reintentar el FLUSH
+            // implícito una y otra vez sobre el mismo File:Tag.
+            if (strcmp(estado->ultimo_error,
+                       "ERROR: Escritura no permitida - File:Tag en estado COMMITED") == 0)
+            {
+                flush_rechazado_por_commited = true;
+            }
+
             resultado_global = -1;
             break;
         }
@@ -786,7 +797,24 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
 
     if (resultado_global != 0)
     {
-        // Si hubo error al enviar WRITEs, liberar lista y retornar
+        // Si el error fue por File:Tag en estado COMMITED, consideramos que las
+        // modificaciones ya fueron "intentadas enviar" y evitamos reintentar el FLUSH
+        // en futuros desalojos o END: limpiamos los bits de modificado.
+        if (flush_rechazado_por_commited)
+        {
+            for (int i = 0; i < list_size(modificadas); i++)
+            {
+                t_entrada_pagina* entrada = list_get(modificadas, i);
+                if (entrada != NULL)
+                {
+                    entrada->bit_modificado = false;
+                }
+            }
+            log_debug(estado->logger,
+                      "Páginas de %s marcadas como no modificadas tras FLUSH rechazado por COMMITED",
+                      file_tag);
+        }
+
         list_destroy(modificadas);
         return -1;
     }
