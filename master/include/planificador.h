@@ -6,12 +6,14 @@
 #include "tipos.h"
 
 
-typedef struct nodo {
+typedef struct nodo
+{
     t_query* query;
     struct nodo* next;
 } nodo_t;
 
-typedef struct {
+typedef struct
+{
     nodo_t* head;
     nodo_t* tail;
     pthread_mutex_t lock;
@@ -19,6 +21,7 @@ typedef struct {
     pthread_mutex_t mutex_workers;
     sem_t semaforo_workers; // Semáforo para señalizar workers libres
 } cola_t;
+
 extern cola_t cola_ready;
 // Variable global para el algoritmo de planificación
 extern char algoritmo[32];
@@ -57,6 +60,13 @@ t_query* cola_pop();
 int cola_remove_by_id(int query_id);
 
 /**
+ * @brief Encola una query en la cola READY por prioridad
+ * @param query Query a encolar
+ * @return Void
+ */
+void encolar_prioridad(t_query* query);
+
+/**
  * @brief Loop de planificación que se ejecuta en un hilo aparte
  * @param arg Puntero al t_master_estado con el estado del Master
  * @return Void*
@@ -78,11 +88,11 @@ int buscar_worker_menor_prioridad(int prioridad_query);
 
 /**
  * @brief Desaloja un worker, interrumpiendo la query en ejecución
- * @param worker_id ID del worker a desalojar
+ * @param posicion_worker ID del worker a desalojar
  * @return 0 si fue exitoso, -1 en caso de error
  * @note El PC de la query desalojada se almacena automáticamente en query->pc
  */
-int desalojar_worker(int worker_id, const char* motivo);
+int desalojar_worker(int posicion_worker, const char* motivo);
 
 /**
  * @brief Reencola una query en la cola READY después de ser desalojada

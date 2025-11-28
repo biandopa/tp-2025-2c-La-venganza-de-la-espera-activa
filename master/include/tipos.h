@@ -41,6 +41,10 @@ struct t_query
     int finalizada; // Flag para indicar si la query finalizó (1) o no (0)
     pthread_t monitor_thread_id; // Thread ID del monitor de conexión
     int monitor_thread_creado; // Flag para saber si el monitor thread fue creado (1) o no (0)
+    long ultimo_aging_ms;      // timestamp del último aging para esta query
+    int aging_activo;          // 1 mientras el hilo de aging de esta query siga vivo
+    pthread_t aging_thread_id; // ID del hilo de aging de la query
+    int aging_thread_creado;   // flag para saber si hay que hacer join del thread de aging
 };
 
 /* ----------------------- Conexiones ---------------------------------- */

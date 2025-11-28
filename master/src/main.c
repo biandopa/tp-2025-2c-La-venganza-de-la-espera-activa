@@ -7,9 +7,9 @@
 #include <../../utils/include/conexiones.h>
 #include <commons/config.h>
 #include <commons/log.h>
+#include "../../utils/include/error_codes.h"
 #include "../include/aging.h"
 #include "../include/build.h"
-#include "../include/estados.h"
 #include "../include/planificador.h"
 
 #define BACKLOG 10
@@ -102,13 +102,6 @@ int main(const int argc, char* argv[])
     if (strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo_aging > 0)
     {
         intervalo_aging_ms = tiempo_aging; // variable global
-        pthread_t aging_thread;
-        pthread_create(&aging_thread, NULL, loop_aging, estado);
-        log_debug(logger, "## Aging activado cada %d ms", tiempo_aging);
-    }
-    else
-    {
-        log_debug(logger, "## Aging desactivado");
     }
 
     // Configurar manejo de señales para cerrar adecuadamente el Master
@@ -121,11 +114,15 @@ int main(const int argc, char* argv[])
     {
         // Aceptar nueva conexión (bloqueante por la función accept)
         const int cliente_fd = aceptar_conexion(server_fd, logger);
-        if (cliente_fd == -1)
-        {
-            if (estado->running)
-            {
-                log_error(logger, "Error al aceptar conexión de Query Control");
+        if (cliente_fd < 0) {
+            // Si el socket fue cerrado por la señal, salimos del bucle sin loguear error
+            if (cliente_fd == ACCEPT_ERROR_SOCKET_CLOSED && !estado->running) {
+                break;  // fin de shutdown graceful
+            }
+    
+            // Otros errores de accept: loguear si seguíamos "running"
+            if (estado->running) {
+                log_error(logger, "Error al aceptar conexión de Query Control (código %d)", cliente_fd);
             }
             continue;
         }
