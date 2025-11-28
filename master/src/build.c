@@ -445,17 +445,20 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     {
         encolar_prioridad(nueva_query);
 
-        nueva_query->aging_activo = 1;
-        if (pthread_create(&nueva_query->aging_thread_id, NULL, loop_aging, nueva_query) == 0)
+        if (intervalo_aging_ms > 0)
         {
-            nueva_query->aging_thread_creado = 1;
+            nueva_query->aging_activo = 1;
+            if (pthread_create(&nueva_query->aging_thread_id, NULL, loop_aging, nueva_query) == 0)
+            {
+                nueva_query->aging_thread_creado = 1;
+            }
+            else
+            {
+                nueva_query->aging_activo = 0;
+                log_error(estado->logger, "Error al crear hilo de aging para Query %d", nueva_query->id);
+            }
         }
-        else
-        {
-            nueva_query->aging_activo = 0;
-            log_error(estado->logger, "Error al crear hilo de aging para Query %d", nueva_query->id);
-        }
-        }
+    }
     else
     {
         cola_push(nueva_query);
@@ -627,7 +630,7 @@ void* recibir_mensaje_worker(void* args)
                 char worker_id_str[16];
                 strncpy(worker_id_str, conexion->worker_id, sizeof(worker_id_str) - 1);
                 worker_id_str[sizeof(worker_id_str) - 1] = '\0';
-                
+
                 // Obtener cantidad de workers restantes (contar solo activos)
                 pthread_mutex_lock(&estado->mutex_conexiones_worker);
                 int cantidad_workers = 0;
@@ -640,7 +643,7 @@ void* recibir_mensaje_worker(void* args)
                     }
                 }
                 pthread_mutex_unlock(&estado->mutex_conexiones_worker);
-                
+
                 log_info(estado->logger,
                          "## Se desconecta el Worker %s - Cantidad total de Workers: %d",
                          worker_id_str, cantidad_workers);
@@ -801,7 +804,7 @@ void* recibir_mensaje_worker(void* args)
             pthread_mutex_lock(&estado->mutex_conexiones_worker);
             conexion->query_asignada = NULL;
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
-            
+
             // Despertar al planificador para que asigne queries pendientes en READY
             pthread_mutex_lock(&cola_ready.mutex_workers);
             sem_post(&cola_ready.semaforo_workers);

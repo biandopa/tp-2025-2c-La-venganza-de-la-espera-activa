@@ -99,7 +99,7 @@ int main(const int argc, char* argv[])
     pthread_create(&planificador_thread, NULL, loop_planificacion, estado);
 
     // Lanzar hilo de aging solo si corresponde
-    if (strcmp(algoritmo, "PRIORIDADES") == 0 && tiempo_aging > 0)
+    if (strcmp(algoritmo, "PRIORIDADES") == 0)
     {
         intervalo_aging_ms = tiempo_aging; // variable global
     }
@@ -114,14 +114,17 @@ int main(const int argc, char* argv[])
     {
         // Aceptar nueva conexión (bloqueante por la función accept)
         const int cliente_fd = aceptar_conexion(server_fd, logger);
-        if (cliente_fd < 0) {
+        if (cliente_fd < 0)
+        {
             // Si el socket fue cerrado por la señal, salimos del bucle sin loguear error
-            if (cliente_fd == ACCEPT_ERROR_SOCKET_CLOSED && !estado->running) {
-                break;  // fin de shutdown graceful
+            if (cliente_fd == ACCEPT_ERROR_SOCKET_CLOSED && !estado->running)
+            {
+                break; // fin de shutdown graceful
             }
-    
+
             // Otros errores de accept: loguear si seguíamos "running"
-            if (estado->running) {
+            if (estado->running)
+            {
                 log_error(logger, "Error al aceptar conexión de Query Control (código %d)", cliente_fd);
             }
             continue;
