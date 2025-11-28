@@ -581,116 +581,247 @@ t_escritura_bloque escribir_bloque(const t_solicitud_storage* solicitud, t_stora
         return res;
     }
 
-    // Calcular bloque lógico
-    int bloque_logico = solicitud->posicion / block_size;
-    res.numero_bloque = bloque_logico;
+    // Longitud de la escritura
+    const int longitud_escritura = strlen(solicitud->contenido);
 
-    // Verificar que bloque lógico está asignado
-    if (bloque_logico < 0 || bloque_logico >= list_size(meta->blocks))
+    // Si no hay nada que escribir, retornar OK sin modificar nada
+    if (longitud_escritura == 0)
     {
         pthread_mutex_unlock(&estado->mutex_file_system);
-        log_error(estado->logger, "##%d - WRITE fuera de límite lógico: bloque lógico %d no asignado en %s:%s",
-                  solicitud->query_id, bloque_logico, res.nombre_archivo, res.tag);
+        destruir_metadatos_archivo(meta);
+        res.exito = 1;
+        return res;
+    }
+
+    // Validar que no se escriba más allá del tamaño actual del archivo
+    if (solicitud->posicion + longitud_escritura > meta->tamaño)
+    {
+        pthread_mutex_unlock(&estado->mutex_file_system);
+        log_warning(estado->logger,
+                    "##%d - WRITE rechazado: Escritura fuera de limite - rango [%d, %d) excede tamaño %d para %s:%s",
+                    solicitud->query_id,
+                    solicitud->posicion,
+                    solicitud->posicion + longitud_escritura,
+                    meta->tamaño,
+                    res.nombre_archivo,
+                    res.tag);
+        res.exito = 0;
+        res.error_code = ERROR_ESCRITURA_FUERA_LIMITE;
+        strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
+        destruir_metadatos_archivo(meta);
+        return res;
+    }
+
+    // Calcular el rango de bloques lógicos afectados
+    const int inicio_archivo = solicitud->posicion;
+    const int fin_archivo_excl = solicitud->posicion + longitud_escritura; // no inclusivo
+
+    int bloque_inicio = inicio_archivo / block_size;
+    int bloque_fin = (fin_archivo_excl - 1) / block_size; // al menos bloque_inicio
+
+    res.numero_bloque = bloque_inicio;
+
+    // Verificar que los bloques lógicos están asignados
+    if (bloque_inicio < 0 || bloque_fin >= list_size(meta->blocks))
+    {
+        pthread_mutex_unlock(&estado->mutex_file_system);
+        log_error(estado->logger,
+                  "##%d - WRITE fuera de límite lógico: bloques [%d, %d] no asignados completamente en %s:%s",
+                  solicitud->query_id, bloque_inicio, bloque_fin, res.nombre_archivo, res.tag);
         res.exito = 0;
         destruir_metadatos_archivo(meta);
         return res;
     }
 
-    int* pphys = list_get(meta->blocks, bloque_logico);
-    int phys = *pphys;
-
-    // Contar referencias globales al bloque físico usando st_nlink (cuenta hard links a nivel filesystem)
-    // Esto es necesario para detectar si el bloque está compartido por otros File:Tags
-    // (por ejemplo, después de TAG o COMMIT con deduplicación)
-    int referencias = contar_referencias_bloque(fs, phys, estado->logger);
-    if (referencias < 0)
+    // Buffer temporal para leer/modificar/escribir bloques físicos completos
+    char* bloque_buffer = malloc(block_size);
+    if (bloque_buffer == NULL)
     {
-        log_error(estado->logger, "##%d - WRITE error al contar referencias del bloque físico %d para %s:%s",
-                  solicitud->query_id, phys, res.nombre_archivo, res.tag);
         pthread_mutex_unlock(&estado->mutex_file_system);
-        destruir_metadatos_archivo(meta);
+        log_error(estado->logger, "##%d - WRITE error al asignar buffer temporal de bloque para %s:%s",
+                  solicitud->query_id, res.nombre_archivo, res.tag);
         res.exito = 0;
+        res.error_code = ERROR_INTERNO;
+        snprintf(res.error_msg, sizeof(res.error_msg), "ERROR: Fallo interno al escribir File:Tag");
+        destruir_metadatos_archivo(meta);
         return res;
     }
 
-    // Si es única referencia -> escribir directamente en el bloque físico
-    if (referencias <= 1)
+    // Escribir sobre todos los bloques lógicos afectados
+    for (int bloque_logico = bloque_inicio; bloque_logico <= bloque_fin; bloque_logico++)
     {
-        if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
-        if (escribir_bloque_fisico(fs, phys, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0)
-        {
-            log_error(estado->logger, "##%d - WRITE error al escribir bloque físico %d para %s:%s", solicitud->query_id,
-                      phys, res.nombre_archivo, res.tag);
-            pthread_mutex_unlock(&estado->mutex_file_system);
-            destruir_metadatos_archivo(meta);
-            res.exito = 0;
-            return res;
-        }
-        log_debug(estado->logger, "##%d - %s:%s Bloque lógico %d escrito en bloque físico %d", solicitud->query_id,
-                  res.nombre_archivo, res.tag, bloque_logico, phys);
-    }
+        int* pphys = list_get(meta->blocks, bloque_logico);
+        int phys = *pphys;
 
-    // Si múltiples referencias -> crear nuevo bloque físico
-    else
-    {
-        int nuevo = encontrar_bloque_libre(fs);
-        if (nuevo < 0)
+        // Calcular el rango de bytes de archivo que corresponden a este bloque
+        int bloque_inicio_archivo = bloque_logico * block_size;
+        int bloque_fin_archivo = bloque_inicio_archivo + block_size;
+
+        // Intersección del rango de escritura con el rango del bloque
+        int write_start_archivo = inicio_archivo > bloque_inicio_archivo ? inicio_archivo : bloque_inicio_archivo;
+        int write_end_archivo = fin_archivo_excl < bloque_fin_archivo ? fin_archivo_excl : bloque_fin_archivo;
+
+        int bytes_a_escribir_en_bloque = write_end_archivo - write_start_archivo;
+        if (bytes_a_escribir_en_bloque <= 0)
         {
-            log_warning(estado->logger,
-                        "##%d - WRITE rechazado: Espacio insuficiente - no hay bloques libres para COW en %s:%s",
-                        solicitud->query_id, res.nombre_archivo, res.tag);
-            pthread_mutex_unlock(&estado->mutex_file_system);
-            destruir_metadatos_archivo(meta);
-            res.exito = 0;
-            res.error_code = ERROR_ESPACIO_INSUFICIENTE;
-            strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
-            return res;
+            continue; // Nada para este bloque
         }
 
-        // Marcar ocupado y log
-        marcar_bloque_ocupado(fs, nuevo);
-        log_info(estado->logger, "##%d - Bloque Físico Reservado - Número de Bloque: %d", solicitud->query_id, nuevo);
+        int offset_en_bloque = write_start_archivo - bloque_inicio_archivo;
+        int offset_en_buffer = write_start_archivo - inicio_archivo;
 
-        // Escribir contenido en nuevo bloque físico
-        if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
-        if (escribir_bloque_fisico(fs, nuevo, solicitud->contenido, strlen(solicitud->contenido), estado->logger) != 0)
+        // Contar referencias globales al bloque físico
+        int referencias = contar_referencias_bloque(fs, phys, estado->logger);
+        if (referencias < 0)
         {
-            log_error(estado->logger, "##%d - WRITE error al escribir nuevo bloque físico %d para %s:%s",
-                      solicitud->query_id, nuevo, res.nombre_archivo, res.tag);
-            // rollback marca libre
-            marcar_bloque_libre(fs, nuevo);
+            log_error(estado->logger,
+                      "##%d - WRITE error al contar referencias del bloque físico %d para %s:%s (bloque lógico %d)",
+                      solicitud->query_id, phys, res.nombre_archivo, res.tag, bloque_logico);
+            free(bloque_buffer);
             pthread_mutex_unlock(&estado->mutex_file_system);
             destruir_metadatos_archivo(meta);
             res.exito = 0;
             return res;
         }
 
-        // Actualizar metadata para apuntar al nuevo bloque
-        *pphys = nuevo;
-
-        // Actualizar hard links: recrear enlaces y logear cambio
-        if (crear_hard_links_logicos(fs, meta, estado->logger) != 0)
+        // Si es única referencia -> modificar bloque físico in-place
+        if (referencias <= 1)
         {
-            log_error(estado->logger, "##%d - Error recreando hard links tras COW %s:%s", solicitud->query_id,
-                      res.nombre_archivo, res.tag);
+            if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
+
+            // Leer contenido actual del bloque
+            if (leer_bloque_fisico(fs, phys, bloque_buffer, block_size, estado->logger) < 0)
+            {
+                log_error(estado->logger,
+                          "##%d - WRITE error al leer bloque físico %d para %s:%s (bloque lógico %d)",
+                          solicitud->query_id, phys, res.nombre_archivo, res.tag, bloque_logico);
+                free(bloque_buffer);
+                pthread_mutex_unlock(&estado->mutex_file_system);
+                destruir_metadatos_archivo(meta);
+                res.exito = 0;
+                return res;
+            }
+
+            // Sobrescribir la porción correspondiente
+            memcpy(bloque_buffer + offset_en_bloque,
+                   solicitud->contenido + offset_en_buffer,
+                   bytes_a_escribir_en_bloque);
+
+            // Escribir bloque completo actualizado
+            if (escribir_bloque_fisico(fs, phys, bloque_buffer, block_size, estado->logger) != 0)
+            {
+                log_error(estado->logger,
+                          "##%d - WRITE error al escribir bloque físico %d para %s:%s (bloque lógico %d)",
+                          solicitud->query_id, phys, res.nombre_archivo, res.tag, bloque_logico);
+                free(bloque_buffer);
+                pthread_mutex_unlock(&estado->mutex_file_system);
+                destruir_metadatos_archivo(meta);
+                res.exito = 0;
+                return res;
+            }
+
+            log_debug(estado->logger,
+                      "##%d - %s:%s Bloque lógico %d escrito en bloque físico %d (bytes %d-%d del archivo)",
+                      solicitud->query_id,
+                      res.nombre_archivo,
+                      res.tag,
+                      bloque_logico,
+                      phys,
+                      write_start_archivo,
+                      write_end_archivo - 1);
         }
+        // Si múltiples referencias -> Copy-On-Write a un nuevo bloque físico
         else
         {
-            log_info(estado->logger, "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
-                     solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, nuevo);
-            log_info(estado->logger, "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
-                     solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, phys);
-        }
+            int nuevo = encontrar_bloque_libre(fs);
+            if (nuevo < 0)
+            {
+                log_warning(estado->logger,
+                            "##%d - WRITE rechazado: Espacio insuficiente - no hay bloques libres para COW en %s:%s",
+                            solicitud->query_id, res.nombre_archivo, res.tag);
+                free(bloque_buffer);
+                pthread_mutex_unlock(&estado->mutex_file_system);
+                destruir_metadatos_archivo(meta);
+                res.exito = 0;
+                res.error_code = ERROR_ESPACIO_INSUFICIENTE;
+                strcpy(res.error_msg, obtener_mensaje_error(res.error_code));
+                return res;
+            }
 
-        // Verificar si el bloque viejo quedó sin referencias después del COW
-        // Usamos contar_referencias_bloque() para detectar referencias globales (de otros File:Tags)
-        int referencias_after = contar_referencias_bloque(fs, phys, estado->logger);
-        if (referencias_after == 0)
-        {
-            marcar_bloque_libre(fs, phys);
-            log_info(estado->logger, "##%d - Bloque Físico Liberado - Número de Bloque: %d", solicitud->query_id, phys);
+            // Marcar ocupado y log
+            marcar_bloque_ocupado(fs, nuevo);
+            log_info(estado->logger,
+                     "##%d - Bloque Físico Reservado - Número de Bloque: %d (COW de bloque lógico %d, físico %d)",
+                     solicitud->query_id, nuevo, bloque_logico, phys);
+
+            if (estado && estado->retardo_acceso_bloque > 0) usleep(estado->retardo_acceso_bloque * 1000);
+
+            // Leer contenido actual del bloque original
+            if (leer_bloque_fisico(fs, phys, bloque_buffer, block_size, estado->logger) < 0)
+            {
+                log_error(estado->logger,
+                          "##%d - WRITE error al leer bloque físico original %d para %s:%s (bloque lógico %d)",
+                          solicitud->query_id, phys, res.nombre_archivo, res.tag, bloque_logico);
+                marcar_bloque_libre(fs, nuevo);
+                free(bloque_buffer);
+                pthread_mutex_unlock(&estado->mutex_file_system);
+                destruir_metadatos_archivo(meta);
+                res.exito = 0;
+                return res;
+            }
+
+            // Sobrescribir la porción correspondiente en el buffer
+            memcpy(bloque_buffer + offset_en_bloque,
+                   solicitud->contenido + offset_en_buffer,
+                   bytes_a_escribir_en_bloque);
+
+            // Escribir contenido en nuevo bloque físico
+            if (escribir_bloque_fisico(fs, nuevo, bloque_buffer, block_size, estado->logger) != 0)
+            {
+                log_error(estado->logger,
+                          "##%d - WRITE error al escribir nuevo bloque físico %d para %s:%s (bloque lógico %d)",
+                          solicitud->query_id, nuevo, res.nombre_archivo, res.tag, bloque_logico);
+                // rollback marca libre
+                marcar_bloque_libre(fs, nuevo);
+                free(bloque_buffer);
+                pthread_mutex_unlock(&estado->mutex_file_system);
+                destruir_metadatos_archivo(meta);
+                res.exito = 0;
+                return res;
+            }
+
+            // Actualizar metadata para apuntar al nuevo bloque
+            *pphys = nuevo;
+
+            // Actualizar hard links: recrear enlaces y logear cambio
+            if (crear_hard_links_logicos(fs, meta, estado->logger) != 0)
+            {
+                log_error(estado->logger, "##%d - Error recreando hard links tras COW %s:%s",
+                          solicitud->query_id, res.nombre_archivo, res.tag);
+            }
+            else
+            {
+                log_info(estado->logger,
+                         "##%d - %s:%s Se agregó el hard link del bloque lógico %d al bloque físico %d",
+                         solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, nuevo);
+                log_info(estado->logger,
+                         "##%d - %s:%s Se eliminó el hard link del bloque lógico %d al bloque físico %d",
+                         solicitud->query_id, res.nombre_archivo, res.tag, bloque_logico, phys);
+            }
+
+            // Verificar si el bloque viejo quedó sin referencias después del COW
+            int referencias_after = contar_referencias_bloque(fs, phys, estado->logger);
+            if (referencias_after == 0)
+            {
+                marcar_bloque_libre(fs, phys);
+                log_info(estado->logger,
+                         "##%d - Bloque Físico Liberado - Número de Bloque: %d",
+                         solicitud->query_id, phys);
+            }
         }
     }
+
+    free(bloque_buffer);
 
     // Guardar metadata actualizada
     if (guardar_metadatos_archivo(fs, meta, estado->logger) != 0)
