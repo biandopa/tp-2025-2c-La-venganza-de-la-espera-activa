@@ -403,28 +403,29 @@ void actualizar_LRU(t_memoria_interna* memoria, t_entrada_pagina* entrada)
 int algoritmo_clock_mejorado(t_memoria_interna* memoria)
 {
     int total_marcos = memoria->tamanio_memoria / memoria->tam_pagina;
-    int vueltas = 0;
+    int vueltas = 1;
 
     while (1)
     {
         t_entrada_pagina* pagina_actual = list_get(memoria->paginasOrdenadas, memoria->puntero_clock);
 
-        // Clase 0: R=0, M=0
+        // Paso 1 y 3: U=0, M=0
         if (!pagina_actual->bit_uso && !pagina_actual->bit_modificado)
         {
-            return memoria->puntero_clock;
+            if (vueltas <= total_marcos || vueltas > (total_marcos*2))
+                return memoria->puntero_clock;
         }
-
-        // Clase 1: R=0, M=1 (marcar para posible víctima si no hay mejores)
+        // Paso 2 y 4: U=0, M=1
         if (!pagina_actual->bit_uso && pagina_actual->bit_modificado)
         {
             // si después de recorrer una vuelta completa no hay (0,0), devolvemos esta
-            if (vueltas > total_marcos)
+            if ( (vueltas > total_marcos && vueltas <= (total_marcos*2) ) || vueltas > (total_marcos*3))
                 return memoria->puntero_clock;
         }
 
-        // Clase 2 o 3: R=1 → limpiar bit_uso y seguir
-        pagina_actual->bit_uso = false;
+        // Paso 2: U=1 → limpiar bit_uso y seguir
+        if(vueltas >  total_marcos)
+            pagina_actual->bit_uso = false;
 
         // avanzar puntero circularmente
         memoria->puntero_clock = (memoria->puntero_clock + 1) % total_marcos;
