@@ -614,8 +614,24 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             }
 
             // Log obligatorio - Liberación de Marco
-            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: (de víctima)",
-                     query_id, victima->bloque, file_tag_victima ? file_tag_victima : "UNKNOWN");
+            // El file_tag viene con el formato NOMBRE_ARCHIVO:TAG, lo separamos para loguear correctamente.
+            char file_tag_victima_copia[256];
+            const char* file_tag_para_parseo = file_tag_victima ? file_tag_victima : "UNKNOWN";
+            strncpy(file_tag_victima_copia, file_tag_para_parseo, sizeof(file_tag_victima_copia) - 1);
+            file_tag_victima_copia[sizeof(file_tag_victima_copia) - 1] = '\0';
+
+            char* nombre_archivo_victima = strtok(file_tag_victima_copia, ":");
+            char* tag_victima = strtok(NULL, ":");
+
+            if (nombre_archivo_victima == NULL || tag_victima == NULL)
+            {
+                nombre_archivo_victima = file_tag_para_parseo;
+                tag_victima = "UNKNOWN";
+            }
+
+            log_info(logger,
+                     "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, nombre_archivo_victima, tag_victima);
 
             //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
             victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
@@ -796,8 +812,24 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             }
 
             // Log obligatorio - Liberación de Marco
-            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: (de víctima)",
-                     query_id, victima->bloque, file_tag_victima ? file_tag_victima : "UNKNOWN");
+            // El file_tag viene con el formato NOMBRE_ARCHIVO:TAG, lo separamos para loguear correctamente.
+            char file_tag_victima_copia[256];
+            const char* file_tag_para_parseo = file_tag_victima ? file_tag_victima : "UNKNOWN";
+            strncpy(file_tag_victima_copia, file_tag_para_parseo, sizeof(file_tag_victima_copia) - 1);
+            file_tag_victima_copia[sizeof(file_tag_victima_copia) - 1] = '\0';
+
+            char* nombre_archivo_victima = strtok(file_tag_victima_copia, ":");
+            char* tag_victima = strtok(NULL, ":");
+
+            if (nombre_archivo_victima == NULL || tag_victima == NULL)
+            {
+                nombre_archivo_victima = file_tag_para_parseo;
+                tag_victima = "UNKNOWN";
+            }
+
+            log_info(logger,
+                     "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, nombre_archivo_victima, tag_victima);
 
             // Log obligatorio - Reemplazo Algoritmo
             if (file_tag_victima != NULL)
@@ -898,8 +930,8 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             }
 
             // Log obligatorio - Liberación de Marco
-            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: (de víctima)",
-                     query_id, victima->bloque, file_tag_victima ? file_tag_victima : "UNKNOWN");
+            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, file, tag);
 
             //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
             victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
@@ -1080,8 +1112,8 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             }
 
             // Log obligatorio - Liberación de Marco
-            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: (de víctima)",
-                     query_id, victima->bloque, file_tag_victima ? file_tag_victima : "UNKNOWN");
+            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, file, tag);
 
             // Log obligatorio - Reemplazo Algoritmo
             if (file_tag_victima != NULL)
