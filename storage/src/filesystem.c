@@ -769,7 +769,7 @@ int crear_hard_links_logicos(t_filesystem* fs, t_file_metadata* metadata, t_log*
         // Crear hard link
         if (link(physical_path, logical_path) == -1)
         {
-            log_error(logger, "Error al crear hard link: %s -> %s", physical_path, logical_path);
+            log_error(logger, "Error al crear hard link (%s): %s -> %s", strerror(errno), physical_path, logical_path);
             return -1;
         }
     }
