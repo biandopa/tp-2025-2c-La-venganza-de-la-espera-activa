@@ -99,6 +99,17 @@ t_filesystem* inicializar_filesystem(const char* mount_path, const int fs_size, 
         return NULL;
     }
 
+    // Si NO es fresh_start, reconstruir bitmap desde hash_index para corregir inconsistencias
+    if (!fresh_start)
+    {
+        if (reconstruir_bitmap_desde_hash_index(fs, logger) != 0)
+        {
+            log_error(logger, "Error al reconstruir bitmap desde hash index");
+            destruir_filesystem(fs, logger);
+            return NULL;
+        }
+    }
+
     if (crear_directorio_bloques_fisicos(fs, logger) != 0)
     {
         log_error(logger, "Error al crear directorio de bloques físicos");
@@ -335,6 +346,78 @@ int sincronizar_bitmap(t_filesystem* fs)
         return -1;
     }
 
+    return 0;
+}
+
+int reconstruir_bitmap_desde_hash_index(t_filesystem* fs, t_log* logger)
+{
+    log_debug(logger, "Reconstruyendo bitmap desde blocks_hash_index.config...");
+
+    // 1. Limpiar todo el bitmap (marcar todos los bloques como libres)
+    pthread_mutex_lock(&fs->mutex_bitmap);
+    const int bitmap_size_bytes = (fs->superblock->total_blocks + 7) / 8;
+    memset(fs->bitmap_mmap, 0, bitmap_size_bytes);
+    pthread_mutex_unlock(&fs->mutex_bitmap);
+
+    // 2. Leer el archivo hash_index directamente línea por línea
+    FILE* hash_file = fopen(fs->hash_index_path, "r");
+    if (hash_file == NULL)
+    {
+        log_debug(logger, "Hash index no existe o está vacío, bitmap inicializado en ceros");
+        sincronizar_bitmap(fs);
+        return 0;
+    }
+
+    char line[512];
+    int bloques_marcados = 0;
+    
+    while (fgets(line, sizeof(line), hash_file) != NULL)
+    {
+        // Formato esperado: hash=block0001
+        char* equals = strchr(line, '=');
+        if (equals == NULL)
+        {
+            continue; // Línea inválida, saltar
+        }
+
+        // Extraer el valor después del '='
+        char* block_name = equals + 1;
+        
+        // Remover salto de línea si existe
+        char* newline = strchr(block_name, '\n');
+        if (newline != NULL)
+        {
+            *newline = '\0';
+        }
+
+        int block_num = -1;
+        // Extraer número de bloque del formato "block0001"
+        if (sscanf(block_name, "block%d", &block_num) == 1)
+        {
+            if (block_num >= 0 && block_num < fs->superblock->total_blocks)
+            {
+                pthread_mutex_lock(&fs->mutex_bitmap);
+                bitarray_set_bit(fs->bitmap, block_num);
+                pthread_mutex_unlock(&fs->mutex_bitmap);
+                bloques_marcados++;
+            }
+            else
+            {
+                log_warning(logger, "Bloque fuera de rango en hash_index: %d", block_num);
+            }
+        }
+    }
+
+    fclose(hash_file);
+
+    // 3. Sincronizar bitmap al disco
+    if (sincronizar_bitmap(fs) != 0)
+    {
+        log_error(logger, "Error al sincronizar bitmap reconstruido");
+        return -1;
+    }
+
+    log_info(logger, "Bitmap reconstruido exitosamente: %d bloques marcados como ocupados", bloques_marcados);
     return 0;
 }
 
