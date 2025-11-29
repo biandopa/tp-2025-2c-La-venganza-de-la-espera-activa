@@ -24,7 +24,7 @@ for q in "${QUERIES[@]}"; do
     "./bin/query_control" cliente.config "$q" "$PRIORITY" >"$LOG_DIR/${q}_${i}.log" 2>&1 &
     pids+=("$!")
     # Pequeña espera para no saturar el sistema al lanzar muchos procesos al mismo tiempo
-    sleep 0.05
+    sleep 1
   done
 done
 
