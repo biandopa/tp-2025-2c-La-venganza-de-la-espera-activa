@@ -13,8 +13,8 @@ PRIORITY=20
 INSTANCES=25
 
 pids=()
-for i in $(seq 1 $INSTANCES); do
-  for q in "${QUERIES[@]}"; do
+for q in "${QUERIES[@]}"; do
+  for i in $(seq 1 $INSTANCES); do
     printf '[%s] Lanzando %s instancia %d\n' "$(date +"%Y-%m-%d %H:%M:%S")" "$q" "$i"
     ./bin/query_control cliente.config "$q" "$PRIORITY"
     # Pequeña espera para no saturar el sistema al lanzar muchos procesos al mismo tiempo
