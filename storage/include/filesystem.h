@@ -99,6 +99,14 @@ int marcar_bloque_libre(t_filesystem* fs, int block_num);
  */
 int sincronizar_bitmap(t_filesystem* fs);
 
+/**
+ * @brief Reconstruye el bitmap desde el hash_index para corregir inconsistencias
+ * @param fs Puntero al filesystem
+ * @param logger Logger del sistema
+ * @return 0 si es exitoso, -1 si hay error
+ */
+int reconstruir_bitmap_desde_hash_index(t_filesystem* fs, t_log* logger);
+
 /* ----------------------- Manejo del Hash Index ---------------------------------- */
 
 /**
