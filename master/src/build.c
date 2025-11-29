@@ -216,6 +216,24 @@ void* manejar_conexion_cliente(void* arg)
             sem_post(&cola_ready.semaforo_workers);
             pthread_mutex_unlock(&cola_ready.mutex_workers);
 
+            /*
+             * En algoritmo PRIORIDADES el planificador se despierta por nuevas
+             * queries en READY (semaforo_queries) o por aging. Para evitar
+             * esto, cuando se conecta un Worker nuevo y hay al menos una query
+             * en READY, despertamos explícitamente al planificador.
+             */
+            if (strcmp(algoritmo, "PRIORIDADES") == 0)
+            {
+                pthread_mutex_lock(&cola_ready.lock);
+                int hay_ready = (cola_ready.head != NULL);
+                pthread_mutex_unlock(&cola_ready.lock);
+
+                if (hay_ready)
+                {
+                    sem_post(&cola_ready.semaforo_queries);
+                }
+            }
+
             // Log obligatorio - Conexión de Worker
             log_info(estado->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d",
                      nueva_conexion->worker_id, cantidad_workers);
@@ -606,6 +624,26 @@ void* recibir_mensaje_worker(void* args)
                 sem_post(&cola_ready.semaforo_workers);
                 pthread_mutex_unlock(&cola_ready.mutex_workers);
 
+                /*
+                 * En algoritmo PRIORIDADES el planificador espera principalmente en
+                 * semaforo_queries. Si un worker que ejecutaba una query se cae,
+                 * pueden quedar queries en READY que ahora sí podrían utilizar otro
+                 * worker disponible. Como en este punto no se encola ninguna query
+                 * nueva ni se ejecuta aging (todas podrían estar ya en prioridad 0),
+                 * es necesario despertar explícitamente al planificador.
+                 */
+                if (strcmp(algoritmo, "PRIORIDADES") == 0)
+                {
+                    pthread_mutex_lock(&cola_ready.lock);
+                    int hay_ready = (cola_ready.head != NULL);
+                    pthread_mutex_unlock(&cola_ready.lock);
+
+                    if (hay_ready)
+                    {
+                        sem_post(&cola_ready.semaforo_queries);
+                    }
+                }
+
                 // Obtener cantidad de workers restantes (contar solo activos)
                 pthread_mutex_lock(&estado->mutex_conexiones_worker);
                 int cantidad_workers = 0;
@@ -643,6 +681,27 @@ void* recibir_mensaje_worker(void* args)
                     }
                 }
                 pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+
+                /*
+                 * En algoritmo PRIORIDADES el planificador puede estar bloqueado en
+                 * semaforo_queries aun cuando existan queries en READY pero no haya
+                 * ocurrido ningún nuevo envejecimiento. Si un worker libre se va,
+                 * no cambia el conjunto de workers disponibles, pero mantener
+                 * simetría con el caso de desconexión con query asignada ayuda a
+                 * evitar escenarios donde el planificador quede dormido teniendo
+                 * trabajo pendiente.
+                 */
+                if (strcmp(algoritmo, "PRIORIDADES") == 0)
+                {
+                    pthread_mutex_lock(&cola_ready.lock);
+                    int hay_ready = (cola_ready.head != NULL);
+                    pthread_mutex_unlock(&cola_ready.lock);
+
+                    if (hay_ready)
+                    {
+                        sem_post(&cola_ready.semaforo_queries);
+                    }
+                }
 
                 log_info(estado->logger,
                          "## Se desconecta el Worker %s - Cantidad total de Workers: %d",
