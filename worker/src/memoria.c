@@ -3,6 +3,85 @@
 #include <string.h>
 #include <commons/collections/dictionary.h>
 #include <commons/collections/list.h>
+#include "../include/operaciones.h"
+
+void destruir_entrada_pagina(t_entrada_pagina* entrada)
+{
+    if (entrada == NULL)
+    {
+        return;
+    }
+    if (entrada->file_tag != NULL)
+    {
+        free(entrada->file_tag);
+    }
+    free(entrada);
+}
+
+void destruir_tabla_paginas(t_tabla_paginas* tabla)
+{
+    if (tabla == NULL)
+    {
+        return;
+    }
+
+    // Liberar el file_tag
+    if (tabla->file_tag != NULL)
+    {
+        free(tabla->file_tag);
+    }
+
+    // Destruir la lista de páginas y sus elementos
+    if (tabla->paginas != NULL)
+    {
+        list_destroy_and_destroy_elements(tabla->paginas, (void(*)(void*))destruir_entrada_pagina);
+    }
+
+    free(tabla);
+}
+
+/**
+ * @brief Parsea un file_tag en sus componentes file y tag
+ * @param file_tag String con formato "file:tag"
+ * @param file_out Buffer para almacenar el nombre del archivo (debe tener al menos 128 bytes)
+ * @param tag_out Buffer para almacenar el tag (debe tener al menos 128 bytes)
+ */
+static void parsear_file_tag(const char* file_tag, char* file_out, char* tag_out)
+{
+    if (file_tag == NULL || file_out == NULL || tag_out == NULL)
+    {
+        if (file_out) strcpy(file_out, "UNKNOWN");
+        if (tag_out) strcpy(tag_out, "UNKNOWN");
+        return;
+    }
+
+    char file_tag_copia[256];
+    strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
+    file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
+
+    char* file = strtok(file_tag_copia, ":");
+    char* tag = strtok(NULL, ":");
+
+    if (file != NULL)
+    {
+        strncpy(file_out, file, 127);
+        file_out[127] = '\0';
+    }
+    else
+    {
+        strcpy(file_out, "UNKNOWN");
+    }
+
+    if (tag != NULL)
+    {
+        strncpy(tag_out, tag, 127);
+        tag_out[127] = '\0';
+    }
+    else
+    {
+        strcpy(tag_out, "UNKNOWN");
+    }
+}
 
 t_memoria_interna* crear_memoria_interna(const int tam_memoria, const int tam_pagina, const char* algoritmo_reemplazo,
                                          t_log* logger)
@@ -127,6 +206,35 @@ t_list* obtener_paginas_y_bloques(t_memoria_interna* mem, char* file_tag)
     return resultado;
 }
 
+t_list* paginas_modificadas_por_file(t_memoria_interna* memoria, const char* file_tag, t_log* logger)
+{
+    if (memoria == NULL || file_tag == NULL)
+        return NULL;
+
+    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
+    if (tabla == NULL)
+    {
+        log_error(logger, "No se encontró el file_tag: %s\n", file_tag);
+        // No existe tabla para ese file_tag -> retornar lista vacía
+        return list_create();
+    }
+
+    t_list* resultado = list_create();
+    if (resultado == NULL)
+        return NULL; // fallo al crear lista
+
+    for (int i = 0; i < list_size(tabla->paginas); i++)
+    {
+        t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+        if (entrada && entrada->bit_modificado)
+        {
+            list_add(resultado, entrada);
+        }
+    }
+
+    return resultado;
+}
+
 // TODO: Implementar escritura en memoria con sistema de paginación
 int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, const char* datos,
                         const int query_id, t_log* logger)
@@ -137,26 +245,24 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
         return -1;
     }
 
-    // TODO: Implementar lógica de paginación:
-    // 1. Buscar tabla de páginas del file_tag en memoria->tabla_de_paginas
-    // 2. Traducir dirección lógica a dirección física
-    // 3. Escribir datos en los marcos correspondientes
-    // 4. Marcar páginas como modificadas
+    // Calcular número de página y offset desde dirección lógica
+    int numero_pagina = direccion / memoria->tam_pagina;
+    int offset = direccion % memoria->tam_pagina;
 
+    // Buscar tabla de páginas del file_tag
     t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
     if (tabla == NULL)
     {
-        log_error(logger, "No se encontró el file_tag: %s\n", file_tag);
+        log_error(logger, "No se encontró tabla de páginas para file_tag: %s", file_tag);
         return -1;
     }
 
-    // 2. Buscar la página dentro de la lista
+    // Buscar la página dentro de la lista
     t_entrada_pagina* entrada_encontrada = NULL;
-
     for (int i = 0; i < list_size(tabla->paginas); i++)
     {
         t_entrada_pagina* entrada = list_get(tabla->paginas, i);
-        if (entrada->numero_pagina == direccion)
+        if (entrada->numero_pagina == numero_pagina)
         {
             entrada_encontrada = entrada;
             break;
@@ -165,50 +271,47 @@ int escribir_en_memoria(t_memoria_interna* memoria, const char* file_tag, const 
 
     if (entrada_encontrada == NULL)
     {
-        printf("No se encontró la página %d en %s\n", direccion, file_tag);
+        log_error(logger, "No se encontró la página %d en memoria para %s", numero_pagina, file_tag);
         return -1;
     }
 
-    // 3. Obtener el bloque físico
+    // Obtener el bloque (marco) físico
     int bloque = entrada_encontrada->bloque;
 
-    // 4. Calcular la dirección en memoria
+    // Calcular dirección física en memoria: base del marco + offset
+    int direccion_fisica = (bloque * memoria->tam_pagina) + offset;
+    void* destino = memoria->memoria + direccion_fisica;
 
-    void* origen = memoria->memoria + (bloque * memoria->tam_pagina);
-    void* buffer = malloc(memoria->tam_pagina);
+    // Copiar los datos a la memoria física
+    int bytes_a_escribir = strlen(datos);
+    if (offset + bytes_a_escribir > memoria->tam_pagina)
+    {
+        bytes_a_escribir = memoria->tam_pagina - offset;
+    }
 
-    memcpy(buffer, origen, memoria->tam_pagina);
+    memcpy(destino, datos, bytes_a_escribir);
 
-    void* destino = memoria->memoria + (bloque * memoria->tam_pagina);
-
-    memcpy(destino, datos, memoria->tam_pagina);
-
-
+    // Actualizar algoritmo de reemplazo
     //checkear si es LRU o Clock
     if (strcmp(memoria->algoritmo, "LRU") == 0)
     {
         actualizar_LRU(memoria, entrada_encontrada);
     }
-    //Modificar bit de Modificado
+
+    // Marcar página como modificada y usada
     entrada_encontrada->bit_modificado = true;
 
     //Bit de uso para CLOCK_M no afecta el funcionamiento de LRU asi que puede quedar aca
     entrada_encontrada->bit_uso = true;
 
     // Log obligatorio - Escritura Memoria
-    log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %s",
-             query_id, direccion, datos);
+    log_info(logger, "Query %d: Acción: ESCRIBIR - Dirección Física: %d - Valor: %.*s",
+             query_id, direccion_fisica, bytes_a_escribir, datos);
 
-    log_warning(logger, "STUB: escribir_en_memoria - Implementación pendiente para %s en dirección %d", file_tag,
-                direccion);
-
-    free(buffer);
-
-    return 0; // Retornar OK temporalmente
+    return bytes_a_escribir; // Retornar cantidad de bytes escritos
 }
 
-// TODO: Implementar lectura de memoria con sistema de paginación
-int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer, int tamanio,
+int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int direccion, char* buffer, int tamanio,
                     const int query_id, t_log* logger)
 {
     if (memoria == NULL || file_tag == NULL || buffer == NULL || logger == NULL)
@@ -217,27 +320,24 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
         return -1;
     }
 
-    // TODO: Implementar lógica de paginación:
-    // 1. Buscar tabla de páginas del file_tag en memoria->tabla_de_paginas
-    // 2. Traducir dirección lógica a dirección física
-    // 3. Leer datos desde los marcos correspondientes
-    // 4. Copiar al buffer de salida
+    // Calcular número de página y offset desde dirección lógica
+    int numero_pagina = direccion / memoria->tam_pagina;
+    int offset = direccion % memoria->tam_pagina;
 
-
+    // Buscar tabla de páginas del file_tag
     t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
     if (tabla == NULL)
     {
-        printf("No se encontró el file_tag: %s\n", file_tag);
+        log_error(logger, "No se encontró tabla de páginas para file_tag: %s", file_tag);
         return -1;
     }
 
-    // 2. Buscar la página dentro de la lista
+    // Buscar la página dentro de la lista
     t_entrada_pagina* entrada_encontrada = NULL;
-
     for (int i = 0; i < list_size(tabla->paginas); i++)
     {
         t_entrada_pagina* entrada = list_get(tabla->paginas, i);
-        if (entrada->numero_pagina == pagina)
+        if (entrada->numero_pagina == numero_pagina)
         {
             entrada_encontrada = entrada;
             break;
@@ -246,44 +346,37 @@ int leer_de_memoria(t_memoria_interna* memoria, const char* file_tag, const int 
 
     if (entrada_encontrada == NULL)
     {
-        printf("No se encontró la página %d en %s\n", pagina, file_tag);
+        log_error(logger, "No se encontró la página %d en memoria para %s", numero_pagina, file_tag);
         return -1;
     }
 
-    // 3. Obtener el bloque físico
+    // Obtener el bloque (marco) físico
     int bloque = entrada_encontrada->bloque;
 
-    // 4. Calcular la dirección física en memoria
-    int direccion = bloque * memoria->tam_pagina;
+    // Calcular dirección física en memoria: base del marco + offset
+    int direccion_fisica = (bloque * memoria->tam_pagina) + offset;
+    void* origen = memoria->memoria + direccion_fisica;
 
-    void* origen = memoria->memoria + direccion;
-    void* buffer1 = malloc(memoria->tam_pagina);
+    // Limitar la lectura al espacio disponible en la página desde el offset
+    int bytes_disponibles_en_pagina = memoria->tam_pagina - offset;
+    int bytes_a_copiar = (tamanio <= bytes_disponibles_en_pagina) ? tamanio : bytes_disponibles_en_pagina;
 
-    memcpy(buffer1, origen, memoria->tam_pagina);
+    memcpy(buffer, origen, bytes_a_copiar);
 
-    //checkear si es LRU o Clock
+    // Actualizar algoritmo de reemplazo
     if (memoria->algoritmo && strcmp(memoria->algoritmo, "LRU") == 0)
     {
         actualizar_LRU(memoria, entrada_encontrada);
     }
 
-    //El puntero entiendo queda igual entonces no hace falta actualizar nada aca mas q el bit
-    //Bit de uso para CLOCK_M no afecta el funcionamiento de LRU asi que puede quedar aca
+    // Marcar página como usada
     entrada_encontrada->bit_uso = true;
-
-
-    log_warning(logger, "STUB: leer_de_memoria - Implementación pendiente para %s desde dirección %d", file_tag,
-                pagina);
-    // Temporalmente llenar buffer con datos de prueba
-    snprintf(buffer, pagina, "STUB_DATA");
 
     // Log obligatorio - Lectura Memoria
     log_info(logger, "Query %d: Acción: LEER - Dirección Física: %d - Valor: %.*s",
-             query_id, direccion, tamanio, buffer);
+             query_id, direccion_fisica, bytes_a_copiar, (char*)buffer);
 
-    free(buffer1);
-
-    return 0; // Retornar OK temporalmente
+    return bytes_a_copiar; // Retornar cantidad de bytes leídos
 }
 
 
@@ -310,28 +403,29 @@ void actualizar_LRU(t_memoria_interna* memoria, t_entrada_pagina* entrada)
 int algoritmo_clock_mejorado(t_memoria_interna* memoria)
 {
     int total_marcos = memoria->tamanio_memoria / memoria->tam_pagina;
-    int vueltas = 0;
+    int vueltas = 1;
 
     while (1)
     {
         t_entrada_pagina* pagina_actual = list_get(memoria->paginasOrdenadas, memoria->puntero_clock);
 
-        // Clase 0: R=0, M=0
+        // Paso 1 y 3: U=0, M=0
         if (!pagina_actual->bit_uso && !pagina_actual->bit_modificado)
         {
-            return memoria->puntero_clock;
+            if (vueltas <= total_marcos || vueltas > (total_marcos*2))
+                return memoria->puntero_clock;
         }
-
-        // Clase 1: R=0, M=1 (marcar para posible víctima si no hay mejores)
+        // Paso 2 y 4: U=0, M=1
         if (!pagina_actual->bit_uso && pagina_actual->bit_modificado)
         {
             // si después de recorrer una vuelta completa no hay (0,0), devolvemos esta
-            if (vueltas > total_marcos)
+            if ( (vueltas > total_marcos && vueltas <= (total_marcos*2) ) || vueltas > (total_marcos*3))
                 return memoria->puntero_clock;
         }
 
-        // Clase 2 o 3: R=1 → limpiar bit_uso y seguir
-        pagina_actual->bit_uso = false;
+        // Paso 2: U=1 → limpiar bit_uso y seguir
+        if(vueltas >  total_marcos)
+            pagina_actual->bit_uso = false;
 
         // avanzar puntero circularmente
         memoria->puntero_clock = (memoria->puntero_clock + 1) % total_marcos;
@@ -395,61 +489,155 @@ int algoritmo_clock_mejoradoV2(t_memoria_interna* memoria) {
 }
 */
 
-// Variable auxiliar para list_remove_by_condition
-static int numero_pagina_a_remover;
-
-// Función auxiliar para comparar páginas por número
-bool es_pagina_a_remover(void* elemento)
+int flush_victima_a_storage(t_memoria_interna* memoria, t_entrada_pagina* victima,
+                            const char* file_tag, t_conexion_storage* conexion_storage,
+                            int query_id, t_log* logger)
 {
-    t_entrada_pagina* entrada = (t_entrada_pagina*)elemento;
-    return entrada->numero_pagina == numero_pagina_a_remover;
+    if (memoria == NULL || victima == NULL || file_tag == NULL || conexion_storage == NULL)
+    {
+        return -1;
+    }
+
+    // Parsear file_tag para obtener nombre y tag por separado
+    char file_tag_copia[256];
+    strncpy(file_tag_copia, file_tag, sizeof(file_tag_copia) - 1);
+    file_tag_copia[sizeof(file_tag_copia) - 1] = '\0';
+
+    char* nombre_archivo = strtok(file_tag_copia, ":");
+    char* tag = strtok(NULL, ":");
+
+    if (nombre_archivo == NULL || tag == NULL)
+    {
+        log_error(logger, "Error al parsear file_tag de víctima: %s", file_tag);
+        return -1;
+    }
+
+    // Leer el contenido de la página víctima desde memoria física
+    int bloque = victima->bloque;
+    void* origen = memoria->memoria + (bloque * memoria->tam_pagina);
+
+    char contenido_victima[memoria->tam_pagina];
+    memcpy(contenido_victima, origen, memoria->tam_pagina);
+
+    // Calcular la dirección base de esta página en el archivo
+    int direccion_base = victima->numero_pagina * memoria->tam_pagina;
+
+    log_info(logger, "Query %d: Enviando víctima modificada al Storage - File: %s - Tag: %s - Pagina: %d",
+             query_id, nombre_archivo, tag, victima->numero_pagina);
+
+    // Enviar WRITE al Storage con el contenido de la víctima
+    parametros_operacion_t params = {
+        .query_id = query_id,
+        .nombre_archivo = nombre_archivo,
+        .tag = tag,
+        .direccion_base = direccion_base,
+        .tamanio = memoria->tam_pagina,
+        .contenido = contenido_victima
+    };
+
+    char buffer_error[256];
+    if (ejecutar_operacion_en_storage(conexion_storage, OP_WRITE, &params, logger, "WRITE_VICTIMA",
+                                      buffer_error, sizeof(buffer_error), NULL, 0) != 0)
+    {
+        log_error(logger, "Error al enviar víctima al Storage: %s", buffer_error);
+        return -1;
+    }
+
+    log_debug(logger, "Víctima enviada exitosamente al Storage");
+    return 0;
 }
 
-// Función auxiliar para iterar sobre las tablas y remover la página
-static void remover_en_tabla(char* key, void* value)
-{
-    (void)key; // Suprimir warning de parámetro no utilizado
-    t_tabla_paginas* tabla = (t_tabla_paginas*)value;
-    list_remove_by_condition(tabla->paginas, es_pagina_a_remover);
-}
-
-// Función auxiliar para remover una víctima de todas las tablas de páginas
 void remover_victima_de_tablas(t_memoria_interna* memoria, t_entrada_pagina* victima)
 {
-    numero_pagina_a_remover = victima->numero_pagina;
+    if (memoria == NULL || victima == NULL || victima->file_tag == NULL)
+    {
+        return;
+    }
 
-    // Iterar sobre todas las tablas de páginas para encontrar y remover la víctima
-    dictionary_iterator(memoria->tabla_de_paginas, remover_en_tabla);
+    // Obtener SOLO la tabla correspondiente al file_tag de la víctima
+    t_tabla_paginas* tabla = dictionary_get(memoria->tabla_de_paginas, victima->file_tag);
+    if (tabla == NULL || tabla->paginas == NULL)
+    {
+        return;
+    }
+
+    // Remover la entrada específica (por puntero) de la lista de páginas
+    for (int i = 0; i < list_size(tabla->paginas); i++)
+    {
+        t_entrada_pagina* entrada = list_get(tabla->paginas, i);
+        if (entrada == victima)
+        {
+            list_remove(tabla->paginas, i);
+            break;
+        }
+    }
 }
 
 int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer,
-                              const int query_id, t_log* logger, char* valor_leido)
+                              const int query_id, t_log* logger, char* valor_leido,
+                              t_conexion_storage* conexion_storage)
 {
+    // Parsear file_tag para logs
+    char file[128], tag[128];
+    parsear_file_tag(file_tag, file, tag);
+
     //checkear si es LRU o Clock
     if (strcmp(memoria->algoritmo, "LRU") == 0)
     {
         //si hay espacio solo la agrega primera
         if ((memoria->tamanio_memoria / memoria->tam_pagina) == list_size(memoria->paginasOrdenadas))
         {
-            //Si no hay espacio hace esto
+            //Si no hay espacio hace esto - necesitamos reemplazar una víctima
             int ultima_pos = list_size(memoria->paginasOrdenadas) - 1;
             t_entrada_pagina* victima = list_get(memoria->paginasOrdenadas, ultima_pos);
 
-            //Verificar si fue modificada
+            const char* file_tag_victima = victima->file_tag;
+
+            //Verificar si fue modificada y enviarla al Storage
             if (victima->bit_modificado)
             {
-                printf("💾 La página %d (bloque %d) está modificada. Debe escribirse a disco.\n",
-                       victima->numero_pagina, victima->bloque);
-                //MANDARLA A MEMORIA!!!
+                if (file_tag_victima != NULL && conexion_storage != NULL)
+                {
+                    if (flush_victima_a_storage(memoria, victima, file_tag_victima, conexion_storage,
+                                                query_id, logger) != 0)
+                    {
+                        log_error(logger, "Error al enviar víctima modificada al Storage");
+                        // No liberamos file_tag_victima porque es un puntero a victima->file_tag
+                        return -1;
+                    }
+                }
+                else
+                {
+                    log_warning(logger, "No se pudo enviar víctima modificada - file_tag: %s, conexion: %p",
+                                file_tag_victima ? file_tag_victima : "NULL", (void*)conexion_storage);
+                }
             }
+
+            // Log obligatorio - Liberación de Marco
+            // El file_tag viene con el formato NOMBRE_ARCHIVO:TAG, lo separamos para loguear correctamente.
+            char file_tag_victima_copia[256];
+            const char* file_tag_para_parseo = file_tag_victima ? file_tag_victima : "UNKNOWN";
+            strncpy(file_tag_victima_copia, file_tag_para_parseo, sizeof(file_tag_victima_copia) - 1);
+            file_tag_victima_copia[sizeof(file_tag_victima_copia) - 1] = '\0';
+
+            char* nombre_archivo_victima = strtok(file_tag_victima_copia, ":");
+            char* tag_victima = strtok(NULL, ":");
+
+            if (nombre_archivo_victima == NULL || tag_victima == NULL)
+            {
+                nombre_archivo_victima = file_tag_para_parseo;
+                tag_victima = "UNKNOWN";
+            }
+
+            log_info(logger,
+                     "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, nombre_archivo_victima, tag_victima);
 
             //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
             victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
 
-            t_tabla_paginas* tablaDePaginas = dictionary_get(memoria->tabla_de_paginas, (char*)file_tag);
-
-            numero_pagina_a_remover = victima->numero_pagina;
-            list_remove_by_condition(tablaDePaginas->paginas, es_pagina_a_remover);
+            // Remover la víctima de su tabla de páginas
+            remover_victima_de_tablas(memoria, victima);
 
             memoria->bitmap_libres[victima->bloque] = true;
             memoria->cant_paginas_libres++;
@@ -457,6 +645,14 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             void* direccion_bloque = memoria->memoria + (victima->bloque * memoria->tam_pagina);
             memset(direccion_bloque, 0, memoria->tam_pagina);
 
+            // Log obligatorio - Reemplazo Algoritmo
+            if (file_tag_victima != NULL)
+            {
+                log_info(logger, "## Query %d: Se reemplaza la página %s/%d por la %s/%d",
+                         query_id, file_tag_victima, victima->numero_pagina, file_tag, pagina);
+            }
+
+            if (victima->file_tag) free(victima->file_tag);
             free(victima);
         }
 
@@ -492,7 +688,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
         nueva->bloque = bloque_libre;
         nueva->bit_modificado = false;
         nueva->bit_uso = true;
-
+        nueva->file_tag = strdup(file_tag); // Guardar el file_tag en la entrada
 
         void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
         memcpy(destino, valor_leido, memoria->tam_pagina); // copiar contenido
@@ -503,10 +699,14 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
         memoria->bitmap_libres[bloque_libre] = false;
         memoria->cant_paginas_libres--;
 
+        // Log obligatorio - Asignar Marco
+        log_info(logger,
+                 "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                 query_id, bloque_libre, pagina, file, tag);
 
-        //agregar la nueva primera
-        //agregarla en la memoria en el bloque correspondiente
-        //y en el bitmap
+        // Log obligatorio - Bloque ingresado en Memoria
+        log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                 query_id, file, tag, pagina, bloque_libre);
     }
 
 
@@ -554,6 +754,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             nueva->bloque = bloque_libre;
             nueva->bit_modificado = false;
             nueva->bit_uso = true;
+            nueva->file_tag = strdup(file_tag);
 
             //Calculo el puntero para que apunte directo en cual debe arrancar osea seria puntero +1
             memoria->puntero_clock = (bloque_libre + 1) % (memoria->tamanio_memoria / memoria->tam_pagina);
@@ -567,6 +768,15 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
 
             memoria->bitmap_libres[bloque_libre] = false;
             memoria->cant_paginas_libres--;
+
+            /*Query <QUERY_ID>: Se asigna el Marco: <NUMERO_MARCO> a la Página: <NUMERO_PAGINA> perteneciente al - File: <FILE> - Tag: <TAG>*/
+            // Log obligatorio - Asignar Marco
+            log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, nueva->bloque, nueva->numero_pagina, file, tag);
+
+            //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>"
+            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                     query_id, file, tag, nueva->numero_pagina, nueva->bloque);
         }
         else
         {
@@ -580,24 +790,61 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
 
             t_entrada_pagina* victima = list_get(memoria->paginasOrdenadas, victima_idx);
 
+            const char* file_tag_victima = victima->file_tag;
+
             if (victima->bit_modificado)
             {
-                //escribir_pagina_a_disco(victima);
-                //Envia pagina a memoria
+                // Enviar víctima modificada al Storage
+                if (file_tag_victima != NULL && conexion_storage != NULL)
+                {
+                    if (flush_victima_a_storage(memoria, victima, file_tag_victima, conexion_storage,
+                                                query_id, logger) != 0)
+                    {
+                        log_error(logger, "Error al enviar víctima modificada al Storage");
+                        return -1;
+                    }
+                }
+                else
+                {
+                    log_warning(logger, "No se pudo enviar víctima modificada - file_tag: %s",
+                                file_tag_victima ? file_tag_victima : "NULL");
+                }
+            }
+
+            // Log obligatorio - Liberación de Marco
+            // El file_tag viene con el formato NOMBRE_ARCHIVO:TAG, lo separamos para loguear correctamente.
+            char file_tag_victima_copia[256];
+            const char* file_tag_para_parseo = file_tag_victima ? file_tag_victima : "UNKNOWN";
+            strncpy(file_tag_victima_copia, file_tag_para_parseo, sizeof(file_tag_victima_copia) - 1);
+            file_tag_victima_copia[sizeof(file_tag_victima_copia) - 1] = '\0';
+
+            char* nombre_archivo_victima = strtok(file_tag_victima_copia, ":");
+            char* tag_victima = strtok(NULL, ":");
+
+            if (nombre_archivo_victima == NULL || tag_victima == NULL)
+            {
+                nombre_archivo_victima = file_tag_para_parseo;
+                tag_victima = "UNKNOWN";
+            }
+
+            log_info(logger,
+                     "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, nombre_archivo_victima, tag_victima);
+
+            // Log obligatorio - Reemplazo Algoritmo
+            if (file_tag_victima != NULL)
+            {
+                log_info(logger, "## Query %d: Se reemplaza la página %s/%d por la %s/%d",
+                         query_id, file_tag_victima, victima->numero_pagina, file_tag, pagina);
             }
 
             // Remover la víctima de la tabla de páginas a la que pertenece
             remover_victima_de_tablas(memoria, victima);
 
-            int bloque_libre = -1;
-            for (int i = 0; i < (memoria->tamanio_memoria / memoria->tam_pagina); i++)
-            {
-                if (memoria->bitmap_libres[i])
-                {
-                    bloque_libre = i;
-                    break;
-                }
-            }
+            // Liberar el bloque de la víctima en el bitmap para poder reutilizarlo
+            int bloque_libre = victima->bloque;
+            memoria->bitmap_libres[bloque_libre] = true;
+            memoria->cant_paginas_libres++;
 
             // Obtener o crear la tabla de páginas para el file_tag actual
             t_tabla_paginas* tabla;
@@ -618,6 +865,7 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             nueva->bloque = bloque_libre;
             nueva->bit_modificado = false;
             nueva->bit_uso = true;
+            nueva->file_tag = strdup(file_tag);
 
             void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
             memcpy(destino, valor_leido, memoria->tam_pagina); // copiar contenido
@@ -625,10 +873,19 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
             list_add(tabla->paginas, nueva);
             list_replace(memoria->paginasOrdenadas, victima_idx, nueva);
 
-
             //Calculo el puntero para que apunte directo en cual debe arrancar osea seria puntero +1
             memoria->puntero_clock = (victima_idx + 1) % (memoria->tamanio_memoria / memoria->tam_pagina);
 
+            // Log obligatorio - Asignar Marco
+            log_info(logger,
+                     "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, bloque_libre, pagina, file, tag);
+
+            // Log obligatorio - Bloque ingresado en Memoria
+            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                     query_id, file, tag, pagina, bloque_libre);
+
+            if (victima->file_tag) free(victima->file_tag);
             free(victima);
         }
     }
@@ -637,8 +894,13 @@ int cargar_lectura_en_memoria(t_memoria_interna* memoria, const char* file_tag, 
 }
 
 int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag, const int pagina, char* buffer,
-                                const int query_id, t_log* logger, char* valor_leido, char* valor_write)
+                                const int query_id, t_log* logger, char* valor_leido, char* valor_write,
+                                t_conexion_storage* conexion_storage)
 {
+    // Parsear file_tag para logs
+    char file[128], tag[128];
+    parsear_file_tag(file_tag, file, tag);
+
     //checkear si es LRU o Clock
     if (strcmp(memoria->algoritmo, "LRU") == 0)
     {
@@ -646,17 +908,30 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
         //el if esta para ver cuando no hay espacio
         if ((memoria->tamanio_memoria / memoria->tam_pagina) == list_size(memoria->paginasOrdenadas))
         {
-            //Si no hay espacio hace esto
+            //Si no hay espacio hace esto - necesitamos reemplazar una víctima
             int ultima_pos = list_size(memoria->paginasOrdenadas) - 1;
             t_entrada_pagina* victima = list_get(memoria->paginasOrdenadas, ultima_pos);
 
-            //Verificar si fue modificada
+            const char* file_tag_victima = victima->file_tag;
+
+            //Verificar si fue modificada y enviarla al Storage
             if (victima->bit_modificado)
             {
-                printf("💾 La página %d (bloque %d) está modificada. Debe escribirse a disco.\n",
-                       victima->numero_pagina, victima->bloque);
-                //MANDARLA A MEMORIA!!!
+                if (file_tag_victima != NULL && conexion_storage != NULL)
+                {
+                    if (flush_victima_a_storage(memoria, victima, file_tag_victima, conexion_storage,
+                                                query_id, logger) != 0)
+                    {
+                        log_error(logger, "Error al enviar víctima modificada al Storage");
+                        // No liberamos file_tag_victima porque es un puntero a victima->file_tag
+                        return -1;
+                    }
+                }
             }
+
+            // Log obligatorio - Liberación de Marco
+            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, file, tag);
 
             //Sacar la ultima pagina de la lista, y sacarla tambien de la tablaDePaginas y del bitmap y de memoria
             victima = list_remove(memoria->paginasOrdenadas, ultima_pos);
@@ -670,6 +945,14 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             void* direccion_bloque = memoria->memoria + (victima->bloque * memoria->tam_pagina);
             memset(direccion_bloque, 0, memoria->tam_pagina);
 
+            // Log obligatorio - Reemplazo Algoritmo
+            if (file_tag_victima != NULL)
+            {
+                log_info(logger, "## Query %d: Se reemplaza la página %s/%d por la %s/%d",
+                         query_id, file_tag_victima, victima->numero_pagina, file_tag, pagina);
+            }
+
+            if (victima->file_tag) free(victima->file_tag);
             free(victima);
         }
 
@@ -705,12 +988,11 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
         nueva->bloque = bloque_libre;
         nueva->bit_modificado = true;
         nueva->bit_uso = true;
-
+        nueva->file_tag = strdup(file_tag);
 
         void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
         memcpy(destino, valor_leido, memoria->tam_pagina); // copiar contenido
         memcpy(destino, valor_write, memoria->tam_pagina); // copiar contenido
-
 
         list_add(tabla->paginas, nueva);
         list_add_in_index(memoria->paginasOrdenadas, 0, nueva); // al frente (más reciente)
@@ -718,6 +1000,15 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
         memoria->bitmap_libres[bloque_libre] = false;
         memoria->cant_paginas_libres--;
 
+
+        /*Query <QUERY_ID>: Se asigna el Marco: <NUMERO_MARCO> a la Página: <NUMERO_PAGINA> perteneciente al - File: <FILE> - Tag: <TAG>*/
+        // Log obligatorio - Asignar Marco
+        log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                 query_id, nueva->bloque, nueva->numero_pagina, file, tag);
+
+        //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>"
+        log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                 query_id, file, tag, nueva->numero_pagina, nueva->bloque);
 
         //agregar la nueva primera
         //agregarla en la memoria en el bloque correspondiente
@@ -768,6 +1059,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             nueva->bloque = bloque_libre;
             nueva->bit_modificado = true;
             nueva->bit_uso = true;
+            nueva->file_tag = strdup(file_tag);
 
             //Calculo el puntero para que apunte directo en cual debe arrancar osea seria puntero +1
             memoria->puntero_clock = (bloque_libre + 1) % (memoria->tamanio_memoria / memoria->tam_pagina);
@@ -781,6 +1073,15 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
 
             memoria->bitmap_libres[bloque_libre] = false;
             memoria->cant_paginas_libres--;
+
+            /*Query <QUERY_ID>: Se asigna el Marco: <NUMERO_MARCO> a la Página: <NUMERO_PAGINA> perteneciente al - File: <FILE> - Tag: <TAG>*/
+            // Log obligatorio - Asignar Marco
+            log_info(logger, "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, nueva->bloque, nueva->numero_pagina, file, tag);
+
+            //Query <QUERY_ID>: - Memoria Add - File: <FILE> - Tag: <TAG> - Pagina: <NUMERO_PAGINA> - Marco: <NUMERO_MARCO>"
+            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                     query_id, file, tag, nueva->numero_pagina, nueva->bloque);
         }
         else
         {
@@ -794,24 +1095,40 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
 
             t_entrada_pagina* victima = list_get(memoria->paginasOrdenadas, victima_idx);
 
+            const char* file_tag_victima = victima->file_tag;
+
             if (victima->bit_modificado)
             {
-                //escribir_pagina_a_disco(victima);
-                //Envia pagina a memoria
+                // Enviar víctima modificada al Storage
+                if (file_tag_victima != NULL && conexion_storage != NULL)
+                {
+                    if (flush_victima_a_storage(memoria, victima, file_tag_victima, conexion_storage,
+                                                query_id, logger) != 0)
+                    {
+                        log_error(logger, "Error al enviar víctima modificada al Storage");
+                        return -1;
+                    }
+                }
+            }
+
+            // Log obligatorio - Liberación de Marco
+            log_info(logger, "Query %d: Se libera el Marco: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, victima->bloque, file, tag);
+
+            // Log obligatorio - Reemplazo Algoritmo
+            if (file_tag_victima != NULL)
+            {
+                log_info(logger, "## Query %d: Se reemplaza la página %s/%d por la %s/%d",
+                         query_id, file_tag_victima, victima->numero_pagina, file_tag, pagina);
             }
 
             // Remover la víctima de la tabla de páginas a la que pertenece
             remover_victima_de_tablas(memoria, victima);
 
-            int bloque_libre = -1;
-            for (int i = 0; i < (memoria->tamanio_memoria / memoria->tam_pagina); i++)
-            {
-                if (memoria->bitmap_libres[i])
-                {
-                    bloque_libre = i;
-                    break;
-                }
-            }
+            // Liberar el bloque de la víctima en el bitmap para poder reutilizarlo
+            int bloque_libre = victima->bloque;
+            memoria->bitmap_libres[bloque_libre] = true;
+            memoria->cant_paginas_libres++;
 
             // Obtener o crear la tabla de páginas para el file_tag actual
             t_tabla_paginas* tabla;
@@ -832,6 +1149,7 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             nueva->bloque = bloque_libre;
             nueva->bit_modificado = true;
             nueva->bit_uso = true;
+            nueva->file_tag = strdup(file_tag);
 
             void* destino = memoria->memoria + (bloque_libre * memoria->tam_pagina);
             memcpy(destino, valor_leido, memoria->tam_pagina); // copiar contenido
@@ -839,10 +1157,19 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
             list_add(tabla->paginas, nueva);
             list_replace(memoria->paginasOrdenadas, victima_idx, nueva);
 
-
             //Calculo el puntero para que apunte directo en cual debe arrancar osea seria puntero +1
             memoria->puntero_clock = (victima_idx + 1) % (memoria->tamanio_memoria / memoria->tam_pagina);
 
+            // Log obligatorio - Asignar Marco (en cargar_escritura_en_memoria)
+            log_info(logger,
+                     "Query %d: Se asigna el Marco: %d a la Página: %d perteneciente al - File: %s - Tag: %s",
+                     query_id, bloque_libre, pagina, file, tag);
+
+            // Log obligatorio - Bloque ingresado en Memoria (en cargar_escritura_en_memoria)
+            log_info(logger, "Query %d: - Memoria Add - File: %s - Tag: %s - Pagina: %d - Marco: %d",
+                     query_id, file, tag, pagina, bloque_libre);
+
+            if (victima->file_tag) free(victima->file_tag);
             free(victima);
         }
     }

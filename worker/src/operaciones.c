@@ -55,7 +55,8 @@ int construir_operacion(tipo_operacion_t tipo, const parametros_operacion_t* par
 
 int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_operacion_t tipo,
                                   const parametros_operacion_t* params, t_log* logger,
-                                  const char* nombre_operacion, char* buffer_error, size_t tam_buffer_error) {
+                                  const char* nombre_operacion, char* buffer_error, size_t tam_buffer_error,
+                                  char* buffer_datos, size_t tam_buffer_datos) {
     if (conexion_storage == NULL || params == NULL || logger == NULL || nombre_operacion == NULL) {
         log_error(logger, "ejecutar_operacion_en_storage: Parámetros NULL");
         if (buffer_error != NULL && tam_buffer_error > 0) {
@@ -98,7 +99,7 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
     }
 
     // Recibir respuesta del Storage
-    char respuesta[512];
+    char respuesta[1024];
     const ssize_t bytes_recibidos = recibir_respuesta_de_storage(conexion_storage, respuesta, sizeof(respuesta), logger);
     if (bytes_recibidos <= 0) {
         log_error(logger, "Error al recibir respuesta de %s del Storage", nombre_operacion);
@@ -123,6 +124,53 @@ int ejecutar_operacion_en_storage(t_conexion_storage* conexion_storage, tipo_ope
         }
         
         return -1;
+    }
+
+    // Si la operación fue exitosa y se proporcionó buffer_datos, procesar la respuesta
+    // Para la operación READ, el Storage responde con el formato:
+    // "READ|archivo:<FILE>|tag:<TAG>|bloque:<N>|contenido:<CONTENIDO>|exito:<0/1>"
+    // En ese caso, al caller solo le interesa el <CONTENIDO>, no el mensaje completo.
+    if (buffer_datos != NULL && tam_buffer_datos > 0)
+    {
+        if (tipo == OP_READ)
+        {
+            // Inicializar el buffer en vacío
+            buffer_datos[0] = '\0';
+
+            const char* clave_contenido = "contenido:";
+            char* inicio_contenido = strstr(respuesta, clave_contenido);
+
+            if (inicio_contenido != NULL)
+            {
+                inicio_contenido += strlen(clave_contenido);
+
+                // El contenido termina antes del próximo '|' o al final de la cadena
+                char* fin_contenido = strchr(inicio_contenido, '|');
+                size_t longitud_contenido =
+                    (fin_contenido != NULL) ? (size_t)(fin_contenido - inicio_contenido) : strlen(inicio_contenido);
+
+                if (longitud_contenido >= (size_t)tam_buffer_datos)
+                {
+                    longitud_contenido = (size_t)tam_buffer_datos - 1;
+                }
+
+                memcpy(buffer_datos, inicio_contenido, longitud_contenido);
+                buffer_datos[longitud_contenido] = '\0';
+            }
+            else
+            {
+                // Si por algún motivo no encontramos "contenido:", como fallback
+                // copiamos la respuesta completa (comportamiento anterior)
+                strncpy(buffer_datos, respuesta, tam_buffer_datos - 1);
+                buffer_datos[tam_buffer_datos - 1] = '\0';
+            }
+        }
+        else
+        {
+            // Resto de las operaciones: mantener el comportamiento original
+            strncpy(buffer_datos, respuesta, tam_buffer_datos - 1);
+            buffer_datos[tam_buffer_datos - 1] = '\0';
+        }
     }
 
     return 0;

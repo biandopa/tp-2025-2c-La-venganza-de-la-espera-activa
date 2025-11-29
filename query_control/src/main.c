@@ -1,8 +1,8 @@
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-#include <signal.h>
 #include <commons/config.h>
 #include <commons/log.h>
 #include "../../utils/include/conexiones.h"
@@ -70,7 +70,9 @@ int main(int argc, char* argv[])
     char* log_level = config_get_string_value(config, "LOG_LEVEL");
 
     // Logger
-    t_log* logger = log_create("query_control.log", "QUERY_CONTROL", 1,
+    char logger_filename[256];
+    snprintf(logger_filename, sizeof(logger_filename), "query_control-%s-%s.log", argv[1], archivo_query);
+    t_log* logger = log_create(logger_filename, "QUERY_CONTROL", 1,
                                log_level_from_string(log_level));
 
 

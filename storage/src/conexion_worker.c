@@ -174,7 +174,7 @@ void* manejar_conexion_worker(void* arg) {
     nueva_conexion->activa = 0;
     cerrar_socket(nueva_conexion->cliente_fd, estado->logger);
     
-    // Remover conexión de la lista
+    // Remover conexión de la lista y generar log de desconexión
     pthread_mutex_lock(&estado->mutex_conexiones_worker);
     for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++) {
         if (list_get(estado->conexiones_activas_worker, i) == nueva_conexion) {
@@ -183,7 +183,12 @@ void* manejar_conexion_worker(void* arg) {
         }
     }
     estado->worker_count--;
+    const int cantidad_workers_restantes = estado->worker_count;
     pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+    
+    // Log obligatorio - Desconexión de Worker (después de decrementar el contador)
+    log_info(estado->logger, "##Se desconecta el Worker %s - Cantidad de Workers: %d", 
+             nueva_conexion->worker_id, cantidad_workers_restantes);
     
     free(nueva_conexion);
     return NULL;
@@ -202,13 +207,6 @@ void* recibir_mensaje_worker(t_conexion_worker* conexion, t_storage_estado* esta
             if (bytes_recibidos == 0) {
                 log_debug(estado->logger, "## Worker %s cerró la conexión (FD: %d)", 
                          conexion->worker_id, conexion->cliente_fd);
-                
-                // Log obligatorio - Desconexión de Worker
-                pthread_mutex_lock(&estado->mutex_conexiones_worker);
-                const int cantidad_workers = estado->worker_count;
-                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
-                log_info(estado->logger, "##Se desconecta el Worker %s - Cantidad de Workers: %d", 
-                         conexion->worker_id, cantidad_workers);
             } else {
                 log_error(estado->logger, "Error al recibir longitud del mensaje de Worker %s (FD: %d)", 
                          conexion->worker_id, conexion->cliente_fd);
