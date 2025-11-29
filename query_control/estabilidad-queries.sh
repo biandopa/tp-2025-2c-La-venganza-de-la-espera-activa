@@ -12,11 +12,17 @@ QUERIES=(AGING_1 AGING_2 AGING_3 AGING_4)
 PRIORITY=20
 INSTANCES=25
 
+# Directorio para logs de salida de cada instancia
+LOG_DIR="$DIR/logs"
+mkdir -p "$LOG_DIR"
+
 pids=()
 for q in "${QUERIES[@]}"; do
   for i in $(seq 1 $INSTANCES); do
     printf '[%s] Lanzando %s instancia %d\n' "$(date +"%Y-%m-%d %H:%M:%S")" "$q" "$i"
-    ./bin/query_control cliente.config "$q" "$PRIORITY"
+    # Ejecutar en background, redirigir salida a un log por instancia y guardar el PID
+    "./bin/query_control" cliente.config "$q" "$PRIORITY" >"$LOG_DIR/${q}_${i}.log" 2>&1 &
+    pids+=("$!")
     # Pequeña espera para no saturar el sistema al lanzar muchos procesos al mismo tiempo
     sleep 0.05
   done
