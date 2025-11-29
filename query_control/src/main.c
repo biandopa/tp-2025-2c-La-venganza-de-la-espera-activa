@@ -71,7 +71,7 @@ int main(int argc, char* argv[])
 
     // Logger
     char logger_filename[256];
-    snprintf(logger_filename, sizeof(logger_filename), "query_control-%s.log", argv[1]);
+    snprintf(logger_filename, sizeof(logger_filename), "query_control-%s-%s.log", argv[1], archivo_query);
     t_log* logger = log_create(logger_filename, "QUERY_CONTROL", 1,
                                log_level_from_string(log_level));
 

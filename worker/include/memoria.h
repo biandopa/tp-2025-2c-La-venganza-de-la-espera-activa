@@ -163,4 +163,18 @@ int cargar_escritura_en_memoria(t_memoria_interna* memoria, const char* file_tag
 int flush_victima_a_storage(t_memoria_interna* memoria, t_entrada_pagina* victima, const char* file_tag,
                             t_conexion_storage* conexion_storage, int query_id, t_log* logger);
 
+/**
+ * @brief Destruye una tabla de páginas y libera toda su memoria
+ * 
+ * @param tabla Tabla de páginas a destruir
+ */
+void destruir_tabla_paginas(t_tabla_paginas* tabla);
+
+/**
+ * @brief Destruye una entrada de página y libera su memoria
+ * 
+ * @param entrada Entrada de página a destruir
+ */
+void destruir_entrada_pagina(t_entrada_pagina* entrada);
+
 #endif /* MEMORIA_H_ */

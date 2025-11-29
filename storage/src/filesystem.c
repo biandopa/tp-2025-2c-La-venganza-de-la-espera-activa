@@ -687,9 +687,20 @@ int guardar_metadatos_archivo(t_filesystem* fs, t_file_metadata* metadata, t_log
     snprintf(tamaño_str, sizeof(tamaño_str), "%d", metadata->tamaño);
     config_set_value(config, "TAMAÑO", tamaño_str);
 
-    // Escribir lista de bloques
-    char blocks_str[1024] = "[";
-    for (int i = 0; i < list_size(metadata->blocks); i++)
+    // Escribir lista de bloques usando memoria dinámica
+    // Calcular tamaño necesario: cada bloque puede ocupar hasta 6 caracteres (",9999") + "[]" + null terminator
+    int num_bloques = list_size(metadata->blocks);
+    size_t blocks_str_size = 2 + (num_bloques * 6) + 1; // "[" + bloques + "]" + '\0'
+    char* blocks_str = malloc(blocks_str_size);
+    if (blocks_str == NULL)
+    {
+        log_error(logger, "Error al asignar memoria para blocks_str");
+        config_destroy(config);
+        return -1;
+    }
+
+    strcpy(blocks_str, "[");
+    for (int i = 0; i < num_bloques; i++)
     {
         const int* block_num = list_get(metadata->blocks, i);
         char block_str[16];
@@ -698,6 +709,7 @@ int guardar_metadatos_archivo(t_filesystem* fs, t_file_metadata* metadata, t_log
     }
     strcat(blocks_str, "]");
     config_set_value(config, "BLOCKS", blocks_str);
+    free(blocks_str);
 
     // Escribir estado
     const char* estado_str = (metadata->estado == ESTADO_COMMITED) ? "COMMITED" : "WORK_IN_PROGRESS";
@@ -725,13 +737,39 @@ int crear_hard_links_logicos(t_filesystem* fs, t_file_metadata* metadata, t_log*
 
         snprintf(logical_path, sizeof(logical_path), "%s/%06d.dat", logical_blocks_dir, i);
 
+        // Verificar si el bloque físico existe; si no, crearlo con ceros
+        if (access(physical_path, F_OK) != 0)
+        {
+            log_warning(logger, "Bloque físico %d no existe, creándolo con contenido de ceros", *block_num);
+
+            // Crear bloque físico con contenido de ceros
+            char* contenido_ceros = calloc(fs->superblock->block_size, sizeof(char));
+            if (contenido_ceros == NULL)
+            {
+                log_error(logger, "Error al asignar memoria para contenido de ceros");
+                return -1;
+            }
+
+            // Llenar con caracteres '0' en lugar de null bytes
+            memset(contenido_ceros, '0', fs->superblock->block_size);
+
+            if (escribir_bloque_fisico(fs, *block_num, contenido_ceros, fs->superblock->block_size, logger) != 0)
+            {
+                log_error(logger, "Error al crear bloque físico %d", *block_num);
+                free(contenido_ceros);
+                return -1;
+            }
+
+            free(contenido_ceros);
+        }
+
         // Eliminar link existente si existe
         unlink(logical_path);
 
         // Crear hard link
         if (link(physical_path, logical_path) == -1)
         {
-            log_error(logger, "Error al crear hard link: %s -> %s", physical_path, logical_path);
+            log_error(logger, "Error al crear hard link (%s): %s -> %s", strerror(errno), physical_path, logical_path);
             return -1;
         }
     }
@@ -1035,7 +1073,7 @@ int copiar_tag_completo(t_filesystem* fs, const char* file_name, const char* tag
         destruir_metadatos_archivo(metadata_destino);
         return -1;
     }
-    
+
     // Loguear cada hard link creado para el tag destino
     for (int i = 0; i < list_size(metadata_destino->blocks); i++)
     {

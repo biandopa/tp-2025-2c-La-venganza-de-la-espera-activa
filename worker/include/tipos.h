@@ -108,22 +108,30 @@ struct t_worker_estado {
     char worker_id[16];      // ID del worker
     t_log* logger;           // Logger del worker
     int running;             // Flag para controlar el bucle principal
-    
+
     // Conexiones
     t_conexion_storage* conexion_storage;
     t_conexion_master* conexion_master;
-    
+
     // Memoria interna
     t_memoria_interna* memoria_interna;
-    
+
     // Configuración
     int tam_memoria;
     int tam_pagina;
     char path_queries[256];
     int retardo_memoria; // en milisegundos
-    
+
     // Error handling
     char ultimo_error[256];  // Último mensaje de error del Storage
+
+    // Thread management
+    pthread_t listener_thread_id;  // ID del thread listener de desalojos
+    int listener_thread_activo;    // Flag: 1 si hay thread activo, 0 si no
+
+    // Mensaje pendiente recibido por el listener (para coordinar con el hilo principal)
+    int hay_mensaje_pendiente;          // 1 si hay un mensaje pendiente por procesar en el hilo principal
+    t_mensaje_de_master mensaje_pendiente; // Copia del último mensaje recibido por el listener
 };
 
 #endif //LA_VENGANZA_DE_LA_ESPERA_ACTIVA_WORKER_TIPOS_H

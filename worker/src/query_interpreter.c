@@ -364,58 +364,54 @@ int ejecutar_write(t_worker_estado* estado, const char* instruccion, const int q
     const int tamanio_contenido = strlen(contenido);
     t_memoria_interna* memoria = estado->memoria_interna;
 
-    // Calcular rango de páginas necesarias
-    int pagina_inicial = direccion_base / memoria->tam_pagina;
-    int pagina_final = (direccion_base + tamanio_contenido - 1) / memoria->tam_pagina;
-
-    // Paso 1: Verificar y cargar todas las páginas necesarias
-    for (int num_pagina = pagina_inicial; num_pagina <= pagina_final; num_pagina++)
-    {
-        if (!paginas_presentes_en_tabla(memoria, file_tag, num_pagina))
-        {
-            // Log obligatorio - Bloque faltante en Memoria
-            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
-                     query_id, nombre_archivo, tag, num_pagina);
-
-            // Solicitar página al Storage con READ
-            parametros_operacion_t params = {
-                .query_id = query_id,
-                .nombre_archivo = nombre_archivo,
-                .tag = tag,
-                .direccion_base = num_pagina * memoria->tam_pagina,
-                .tamanio = memoria->tam_pagina
-            };
-
-            char datos_storage[memoria->tam_pagina];
-            memset(datos_storage, 0, sizeof(datos_storage));
-
-            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
-                                              estado->ultimo_error, sizeof(estado->ultimo_error),
-                                              datos_storage, sizeof(datos_storage)) != 0)
-            {
-                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", num_pagina,
-                          estado->ultimo_error);
-                return -1;
-            }
-
-            // Cargar la página en memoria interna
-            if (cargar_lectura_en_memoria(memoria, file_tag, num_pagina, datos_storage,
-                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0)
-            {
-                log_error(estado->logger, "Error al cargar página %d en memoria", num_pagina);
-                return -1;
-            }
-        }
-    }
-
-    // PASO 2: Escribir el contenido en la memoria interna (puede cruzar páginas)
+    // Escribir el contenido en la memoria interna (puede cruzar páginas).
+    // Antes de cada acceso nos aseguramos de que la página actual esté cargada.
     int bytes_escritos_total = 0;
     int direccion_actual = direccion_base;
     const char* contenido_ptr = contenido;
 
     while (bytes_escritos_total < tamanio_contenido)
     {
-        // Aplicar retardo de memoria antes de cada acceso
+        // Asegurar que la página correspondiente a direccion_actual esté en memoria
+        int pagina_actual = direccion_actual / memoria->tam_pagina;
+        if (!paginas_presentes_en_tabla(memoria, file_tag, pagina_actual))
+        {
+            // Log obligatorio - Bloque faltante en Memoria
+            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                     query_id, nombre_archivo, tag, pagina_actual);
+
+            // Solicitar página al Storage con READ
+            parametros_operacion_t params = {
+                .query_id = query_id,
+                .nombre_archivo = nombre_archivo,
+                .tag = tag,
+                .direccion_base = pagina_actual * memoria->tam_pagina,
+                .tamanio = memoria->tam_pagina
+            };
+
+            // +1 para permitir el terminador '\0' que agrega el Storage en OP_READ
+            char datos_storage[memoria->tam_pagina + 1];
+            memset(datos_storage, 0, sizeof(datos_storage));
+
+            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
+                                              estado->ultimo_error, sizeof(estado->ultimo_error),
+                                              datos_storage, sizeof(datos_storage)) != 0)
+            {
+                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", pagina_actual,
+                          estado->ultimo_error);
+                return -1;
+            }
+
+            // Cargar la página en memoria interna
+            if (cargar_lectura_en_memoria(memoria, file_tag, pagina_actual, datos_storage,
+                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0)
+            {
+                log_error(estado->logger, "Error al cargar página %d en memoria", pagina_actual);
+                return -1;
+            }
+        }
+
+        // Aplicar retardo de memoria antes de la escritura
         if (estado->retardo_memoria > 0)
         {
             usleep(estado->retardo_memoria * 1000);
@@ -478,51 +474,8 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     // Leer de memoria interna
     t_memoria_interna* memoria = estado->memoria_interna;
 
-    // Calcular rango de páginas necesarias
-    int pagina_inicial = direccion_base / memoria->tam_pagina;
-    int pagina_final = (direccion_base + tamanio_solicitado - 1) / memoria->tam_pagina;
-
-    // PASO 1: Verificar y cargar todas las páginas necesarias
-    for (int num_pagina = pagina_inicial; num_pagina <= pagina_final; num_pagina++)
-    {
-        if (!paginas_presentes_en_tabla(memoria, file_tag, num_pagina))
-        {
-            // Log obligatorio - Bloque faltante en Memoria
-            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
-                     query_id, nombre_archivo, tag, num_pagina);
-
-            // Solicitar página al Storage con READ
-            parametros_operacion_t params = {
-                .query_id = query_id,
-                .nombre_archivo = nombre_archivo,
-                .tag = tag,
-                .direccion_base = num_pagina * memoria->tam_pagina,
-                .tamanio = memoria->tam_pagina
-            };
-
-            char datos_storage[memoria->tam_pagina];
-            memset(datos_storage, 0, sizeof(datos_storage));
-
-            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
-                                              estado->ultimo_error, sizeof(estado->ultimo_error),
-                                              datos_storage, sizeof(datos_storage)) != 0)
-            {
-                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", num_pagina,
-                          estado->ultimo_error);
-                return -1;
-            }
-
-            // Cargar la página en memoria interna
-            if (cargar_lectura_en_memoria(memoria, file_tag, num_pagina, datos_storage,
-                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0)
-            {
-                log_error(estado->logger, "Error al cargar página %d en memoria", num_pagina);
-                return -1;
-            }
-        }
-    }
-
-    // PASO 2: Leer el contenido de la memoria interna (puede cruzar páginas)
+    // Leer el contenido de la memoria interna (puede cruzar páginas).
+    // Antes de cada acceso nos aseguramos de que la página actual esté cargada.
     char buffer_completo[512];
     memset(buffer_completo, 0, sizeof(buffer_completo));
 
@@ -535,6 +488,45 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
         int bytes_restantes = tamanio_solicitado - bytes_leidos_total;
         int espacio_buffer = sizeof(buffer_completo) - 1 - bytes_leidos_total;
         int bytes_a_leer = (bytes_restantes < espacio_buffer) ? bytes_restantes : espacio_buffer;
+
+        // Asegurar que la página correspondiente a direccion_actual esté en memoria
+        int pagina_actual = direccion_actual / memoria->tam_pagina;
+        if (!paginas_presentes_en_tabla(memoria, file_tag, pagina_actual))
+        {
+            // Log obligatorio - Bloque faltante en Memoria
+            log_info(estado->logger, "Query %d: - Memoria Miss - File: %s - Tag: %s - Pagina: %d",
+                     query_id, nombre_archivo, tag, pagina_actual);
+
+            // Solicitar página al Storage con READ
+            parametros_operacion_t params = {
+                .query_id = query_id,
+                .nombre_archivo = nombre_archivo,
+                .tag = tag,
+                .direccion_base = pagina_actual * memoria->tam_pagina,
+                .tamanio = memoria->tam_pagina
+            };
+
+            // +1 para permitir el terminador '\0' que agrega el Storage en OP_READ
+            char datos_storage[memoria->tam_pagina + 1];
+            memset(datos_storage, 0, sizeof(datos_storage));
+
+            if (ejecutar_operacion_en_storage(estado->conexion_storage, OP_READ, &params, estado->logger, "READ",
+                                              estado->ultimo_error, sizeof(estado->ultimo_error),
+                                              datos_storage, sizeof(datos_storage)) != 0)
+            {
+                log_error(estado->logger, "Error al solicitar página %d al Storage: %s", pagina_actual,
+                          estado->ultimo_error);
+                return -1;
+            }
+
+            // Cargar la página en memoria interna
+            if (cargar_lectura_en_memoria(memoria, file_tag, pagina_actual, datos_storage,
+                                          query_id, estado->logger, datos_storage, estado->conexion_storage) != 0)
+            {
+                log_error(estado->logger, "Error al cargar página %d en memoria", pagina_actual);
+                return -1;
+            }
+        }
 
         // Aplicar retardo de memoria antes de cada acceso
         if (estado->retardo_memoria > 0)
@@ -566,9 +558,32 @@ int ejecutar_read(t_worker_estado* estado, const char* instruccion, const int qu
     strncpy(resultado.estado, "OK", sizeof(resultado.estado) - 1);
     resultado.estado[sizeof(resultado.estado) - 1] = '\0';
 
-    // Formato: "file:tag|contenido" para que el Master pueda separar el archivo del contenido
-    snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|%.*s",
-             file_tag, bytes_leidos_total, buffer_completo);
+    // Formato: "file:tag|contenido" para que el Master pueda separar el archivo del contenido.
+    // IMPORTANTE: no usar directamente "%.*s" con buffer_completo porque podría contener bytes '\0'
+    // intermedios (relleno de página), lo que cortaría el string antes de tiempo.
+    // Armamos el resultado manualmente, copiando exactamente bytes_leidos_total bytes.
+    int offset = snprintf(resultado.resultado, sizeof(resultado.resultado), "%s|", file_tag);
+    if (offset < 0) offset = 0;
+    if (offset >= (int)sizeof(resultado.resultado))
+    {
+        // No hay espacio para contenido, devolvemos solo el file:tag
+        resultado.resultado[sizeof(resultado.resultado) - 1] = '\0';
+    }
+    else
+    {
+        int max_copiables = (int)sizeof(resultado.resultado) - 1 - offset;
+        int a_copiar = (bytes_leidos_total < max_copiables) ? bytes_leidos_total : max_copiables;
+
+        for (int i = 0; i < a_copiar; i++)
+        {
+            char c = buffer_completo[i];
+            // Si hubiera algún '\0' dentro de la página/leído, lo reemplazamos por '0'
+            // para que el contenido resultante sea visible en los logs y no corte el string.
+            if (c == '\0') c = '0';
+            resultado.resultado[offset + i] = c;
+        }
+        resultado.resultado[offset + a_copiar] = '\0';
+    }
 
     // Enviar el resultado al Master
     if (enviar_resultado_a_master(estado->conexion_master, &resultado, estado->logger) != 0)
@@ -744,6 +759,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
 
     int tam_pagina = memoria->tam_pagina;
     int resultado_global = 0;
+    bool flush_rechazado_por_commited = false;
 
     // Lee el contenido de cada página modificada y envía WRITE al Storage
     // IMPORTANTE: NO marcamos bit_modificado aquí, solo después del FLUSH exitoso
@@ -757,7 +773,8 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
 
         // Leer contenido desde memoria física
         void* origen = memoria->memoria + (entrada->bloque * tam_pagina);
-        char* contenido = malloc(tam_pagina);
+        // Asignar tam_pagina + 1 para agregar null terminator
+        char* contenido = malloc(tam_pagina + 1);
         if (contenido == NULL)
         {
             log_error(estado->logger, "FLUSH: falla alloc contenido para página %d", entrada->numero_pagina);
@@ -765,6 +782,7 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
             break;
         }
         memcpy(contenido, origen, tam_pagina);
+        contenido[tam_pagina] = '\0'; // Agregar null terminator
 
         // Construir parámetros para WRITE al Storage
         parametros_operacion_t params_write = {
@@ -787,6 +805,16 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
         if (r != 0)
         {
             log_error(estado->logger, "FLUSH: Error al escribir página %d en Storage", entrada->numero_pagina);
+
+            // Si el Storage rechazó la escritura porque el File:Tag está COMMITED,
+            // marcamos las páginas como no modificadas para no reintentar el FLUSH
+            // implícito una y otra vez sobre el mismo File:Tag.
+            if (strcmp(estado->ultimo_error,
+                       "ERROR: Escritura no permitida - File:Tag en estado COMMITED") == 0)
+            {
+                flush_rechazado_por_commited = true;
+            }
+
             resultado_global = -1;
             break;
         }
@@ -794,7 +822,24 @@ int ejecutar_flush(t_worker_estado* estado, const char* instruccion, const int q
 
     if (resultado_global != 0)
     {
-        // Si hubo error al enviar WRITEs, liberar lista y retornar
+        // Si el error fue por File:Tag en estado COMMITED, consideramos que las
+        // modificaciones ya fueron "intentadas enviar" y evitamos reintentar el FLUSH
+        // en futuros desalojos o END: limpiamos los bits de modificado.
+        if (flush_rechazado_por_commited)
+        {
+            for (int i = 0; i < list_size(modificadas); i++)
+            {
+                t_entrada_pagina* entrada = list_get(modificadas, i);
+                if (entrada != NULL)
+                {
+                    entrada->bit_modificado = false;
+                }
+            }
+            log_debug(estado->logger,
+                      "Páginas de %s marcadas como no modificadas tras FLUSH rechazado por COMMITED",
+                      file_tag);
+        }
+
         list_destroy(modificadas);
         return -1;
     }

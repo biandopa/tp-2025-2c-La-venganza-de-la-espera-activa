@@ -266,8 +266,14 @@ void* listener_desalojos_master(void* arg)
 
                 break;
             }
-            // Si no es desalojo, ignorar y continuar escuchando
-            log_debug(logger, "Mensaje no esperado en listener, ignorando");
+
+            // Si no es desalojo, se trata de una nueva asignación de Query.
+            // Guardamos el mensaje para que lo procese el hilo principal y terminamos el listener.
+            estado->mensaje_pendiente = mensaje;
+            estado->hay_mensaje_pendiente = 1;
+
+            log_debug(logger, "Mensaje de asignación recibido por listener; se delega al hilo principal");
+            break;
         }
     }
 

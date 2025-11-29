@@ -10,6 +10,10 @@
 #include "../include/estados.h"
 #include "../include/planificador.h"
 #include "../include/serializacion.h"
+#include "../include/aging.h"
+
+// Algoritmo de planificación configurado en el Master (definido en main.c)
+extern char algoritmo[32];
 
 t_master_estado* inicializar_master_estado(const int server_fd, t_log* logger)
 {
@@ -207,6 +211,29 @@ void* manejar_conexion_cliente(void* arg)
             int cantidad_workers = list_size(estado->conexiones_activas_worker);
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
+            // Señalizar que hay un worker libre nuevo
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            sem_post(&cola_ready.semaforo_workers);
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
+
+            /*
+             * En algoritmo PRIORIDADES el planificador se despierta por nuevas
+             * queries en READY (semaforo_queries) o por aging. Para evitar
+             * esto, cuando se conecta un Worker nuevo y hay al menos una query
+             * en READY, despertamos explícitamente al planificador.
+             */
+            if (strcmp(algoritmo, "PRIORIDADES") == 0)
+            {
+                pthread_mutex_lock(&cola_ready.lock);
+                int hay_ready = (cola_ready.head != NULL);
+                pthread_mutex_unlock(&cola_ready.lock);
+
+                if (hay_ready)
+                {
+                    sem_post(&cola_ready.semaforo_queries);
+                }
+            }
+
             // Log obligatorio - Conexión de Worker
             log_info(estado->logger, "## Se conecta el Worker %s - Cantidad total de Workers: %d",
                      nueva_conexion->worker_id, cantidad_workers);
@@ -354,6 +381,12 @@ void* monitor_query_control_connection(void* arg)
                     {
                         desalojar_worker(query->worker_asignado, "DESCONEXION");
                     }
+                    // Si está en READY, removerla de la cola READY
+                    else if (strcmp(query->estado, ESTADO_READY) == 0)
+                    {
+                        // Remover de la cola READY antes de destruirla
+                        cola_remove_by_id(query_id);
+                    }
 
                     // NO cambiar el estado aquí - el thread principal llamará a destruir_query
                     // que liberará toda la memoria incluyendo el estado
@@ -426,7 +459,28 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     conexion->query_actual = nueva_query;
 
     //Encolo la query en READY
-    cola_push(nueva_query);
+    if (strcmp(algoritmo, "PRIORIDADES") == 0)
+    {
+        encolar_prioridad(nueva_query);
+
+        if (intervalo_aging_ms > 0)
+        {
+            nueva_query->aging_activo = 1;
+            if (pthread_create(&nueva_query->aging_thread_id, NULL, loop_aging, nueva_query) == 0)
+            {
+                nueva_query->aging_thread_creado = 1;
+            }
+            else
+            {
+                nueva_query->aging_activo = 0;
+                log_error(estado->logger, "Error al crear hilo de aging para Query %d", nueva_query->id);
+            }
+        }
+    }
+    else
+    {
+        cola_push(nueva_query);
+    }
 
     // Log obligatorio - Conexión de Query Control
     log_info(estado->logger,
@@ -437,7 +491,6 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     free(mensaje);
 
     // Crear thread monitor para detectar desconexiones del Query Control
-    pthread_t monitor_thread;
     t_monitor_args* monitor_args = malloc(sizeof(t_monitor_args));
     if (monitor_args != NULL)
     {
@@ -445,26 +498,23 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
         monitor_args->query = nueva_query;
         monitor_args->estado = estado;
 
-        pthread_attr_t attr_monitor;
-        pthread_attr_init(&attr_monitor);
-        pthread_attr_setdetachstate(&attr_monitor, PTHREAD_CREATE_DETACHED);
-
-        if (pthread_create(&monitor_thread, &attr_monitor, monitor_query_control_connection, monitor_args) != 0)
+        if (pthread_create(&nueva_query->monitor_thread_id, NULL, monitor_query_control_connection, monitor_args) != 0)
         {
             log_error(estado->logger, "Error al crear thread monitor para Query Control (FD: %d)",
                       conexion->cliente_fd);
             free(monitor_args);
+            nueva_query->monitor_thread_creado = 0;
         }
         else
         {
             log_debug(estado->logger, "Thread monitor creado para Query Control (FD: %d)", conexion->cliente_fd);
+            nueva_query->monitor_thread_creado = 1;
         }
-
-        pthread_attr_destroy(&attr_monitor);
     }
     else
     {
         log_error(estado->logger, "Error al asignar memoria para argumentos del thread monitor");
+        nueva_query->monitor_thread_creado = 0;
     }
 
     // Esperar a que la query finalice usando variable de condición
@@ -476,6 +526,14 @@ void* recibir_mensaje_query_control(t_conexion_query_control* conexion, t_master
     pthread_mutex_unlock(&nueva_query->mutex_finalizacion);
 
     log_debug(estado->logger, "## Query ID %d finalizada, cerrando conexión con Query Control", nueva_query->id);
+
+    // Esperar a que el thread monitor termine antes de destruir la query
+    if (nueva_query->monitor_thread_creado)
+    {
+        log_debug(estado->logger, "## Esperando a que el thread monitor termine para Query ID %d", nueva_query->id);
+        pthread_join(nueva_query->monitor_thread_id, NULL);
+        log_debug(estado->logger, "## Thread monitor terminado para Query ID %d", nueva_query->id);
+    }
 
     // Limpiar recursos de la conexión
     conexion->activa = 0;
@@ -526,6 +584,11 @@ void* recibir_mensaje_worker(void* args)
                           conexion->worker_id, conexion->cliente_fd);
             }
 
+            // Marcar worker como inactivo INMEDIATAMENTE para evitar que el planificador le asigne queries
+            pthread_mutex_lock(&estado->mutex_conexiones_worker);
+            conexion->activa = 0;
+            pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+
             // Si el worker tenía una query asignada, finalizarla con error
             if (conexion->query_asignada != NULL)
             {
@@ -556,16 +619,93 @@ void* recibir_mensaje_worker(void* args)
                 query->worker_asignado = -1;
                 conexion->query_asignada = NULL;
 
-                // Obtener cantidad de workers restantes
+                // Despertar al planificador para que asigne queries pendientes en READY
+                pthread_mutex_lock(&cola_ready.mutex_workers);
+                sem_post(&cola_ready.semaforo_workers);
+                pthread_mutex_unlock(&cola_ready.mutex_workers);
+
+                /*
+                 * En algoritmo PRIORIDADES el planificador espera principalmente en
+                 * semaforo_queries. Si un worker que ejecutaba una query se cae,
+                 * pueden quedar queries en READY que ahora sí podrían utilizar otro
+                 * worker disponible. Como en este punto no se encola ninguna query
+                 * nueva ni se ejecuta aging (todas podrían estar ya en prioridad 0),
+                 * es necesario despertar explícitamente al planificador.
+                 */
+                if (strcmp(algoritmo, "PRIORIDADES") == 0)
+                {
+                    pthread_mutex_lock(&cola_ready.lock);
+                    int hay_ready = (cola_ready.head != NULL);
+                    pthread_mutex_unlock(&cola_ready.lock);
+
+                    if (hay_ready)
+                    {
+                        sem_post(&cola_ready.semaforo_queries);
+                    }
+                }
+
+                // Obtener cantidad de workers restantes (contar solo activos)
                 pthread_mutex_lock(&estado->mutex_conexiones_worker);
-                int cantidad_workers = list_size(estado->conexiones_activas_worker) - 1;
-                // -1 porque aún no removimos este
+                int cantidad_workers = 0;
+                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++)
+                {
+                    t_conexion_worker* w = list_get(estado->conexiones_activas_worker, i);
+                    if (w != NULL && w->activa)
+                    {
+                        cantidad_workers++;
+                    }
+                }
                 pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
                 // Log obligatorio
                 log_info(estado->logger,
                          "## Se desconecta el Worker %s - Se finaliza la Query %d - Cantidad total de Workers: %d",
                          worker_id_str, query_id, cantidad_workers);
+            }
+            else
+            {
+                // Worker se desconectó sin query asignada
+                char worker_id_str[16];
+                strncpy(worker_id_str, conexion->worker_id, sizeof(worker_id_str) - 1);
+                worker_id_str[sizeof(worker_id_str) - 1] = '\0';
+
+                // Obtener cantidad de workers restantes (contar solo activos)
+                pthread_mutex_lock(&estado->mutex_conexiones_worker);
+                int cantidad_workers = 0;
+                for (int i = 0; i < list_size(estado->conexiones_activas_worker); i++)
+                {
+                    t_conexion_worker* w = list_get(estado->conexiones_activas_worker, i);
+                    if (w != NULL && w->activa)
+                    {
+                        cantidad_workers++;
+                    }
+                }
+                pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+
+                /*
+                 * En algoritmo PRIORIDADES el planificador puede estar bloqueado en
+                 * semaforo_queries aun cuando existan queries en READY pero no haya
+                 * ocurrido ningún nuevo envejecimiento. Si un worker libre se va,
+                 * no cambia el conjunto de workers disponibles, pero mantener
+                 * simetría con el caso de desconexión con query asignada ayuda a
+                 * evitar escenarios donde el planificador quede dormido teniendo
+                 * trabajo pendiente.
+                 */
+                if (strcmp(algoritmo, "PRIORIDADES") == 0)
+                {
+                    pthread_mutex_lock(&cola_ready.lock);
+                    int hay_ready = (cola_ready.head != NULL);
+                    pthread_mutex_unlock(&cola_ready.lock);
+
+                    if (hay_ready)
+                    {
+                        sem_post(&cola_ready.semaforo_queries);
+                    }
+                }
+
+                log_info(estado->logger,
+                         "## Se desconecta el Worker %s - Cantidad total de Workers: %d",
+                         worker_id_str, cantidad_workers);
             }
 
             break;
@@ -576,8 +716,55 @@ void* recibir_mensaje_worker(void* args)
         {
             // La query podría haber sido desalojada o finalizada antes de que llegara este mensaje
             log_debug(estado->logger,
-                      "Query %d no encontrada o ya finalizada - Worker %s (probablemente desalojada por desconexión)",
+                      "Query %d no encontrada o ya finalizada - Worker %s (probablemente desalojada)",
                       mensaje->id_query, conexion->worker_id);
+            continue;
+        }
+
+        // Caso especial: mensaje de desalojo por PRIORIDADES
+        if (strcmp(mensaje->estado, "DESALOJADO") == 0)
+        {
+            // Actualizar PC de la query con el valor informado por el Worker
+            query->pc = mensaje->pc;
+
+            // Cambiar estado a READY para que pueda ser reasignada
+            cambiar_estado_query(query, ESTADO_READY, estado->logger);
+
+            // Desasignar el worker de la query y viceversa
+            pthread_mutex_lock(&estado->mutex_conexiones_worker);
+            conexion->query_asignada = NULL;
+            pthread_mutex_unlock(&estado->mutex_conexiones_worker);
+            query->worker_asignado = -1;
+
+            // Reencolar la query según el algoritmo
+            if (strcmp(algoritmo, "PRIORIDADES") == 0)
+            {
+                encolar_prioridad(query);
+            }
+            else
+            {
+                cola_push(query);
+            }
+
+            // Despertar al planificador para que asigne queries pendientes en READY
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            sem_post(&cola_ready.semaforo_workers);
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
+
+            // Log obligatorio - Desalojo de Query en Worker
+            char worker_id_str[16];
+            strncpy(worker_id_str, conexion->worker_id, sizeof(worker_id_str) - 1);
+            worker_id_str[sizeof(worker_id_str) - 1] = '\0';
+
+            log_info(estado->logger,
+                     "## Se desaloja la Query %d (%d) del Worker %s - Motivo: PRIORIDADES",
+                     query->id, query->prioridad, worker_id_str);
+
+            log_debug(estado->logger,
+                      "## Worker %s desalojó la Query %d (PC:%d) que vuelve a READY y es reencolada",
+                      conexion->worker_id, query->id, query->pc);
+
+            // No se envía nada al Query Control: el desalojo es transparente para él
             continue;
         }
 
@@ -598,8 +785,8 @@ void* recibir_mensaje_worker(void* args)
 
         // Preparar respuesta para enviar al Query Control
         t_respuesta_master respuesta;
-        memset(&respuesta, 0, sizeof(t_respuesta_master));  // Inicializar a ceros
-        
+        memset(&respuesta, 0, sizeof(t_respuesta_master)); // Inicializar a ceros
+
         strncpy(respuesta.tipo, tipo_mensaje, sizeof(respuesta.tipo) - 1);
         respuesta.tipo[sizeof(respuesta.tipo) - 1] = '\0';
 
@@ -677,7 +864,32 @@ void* recibir_mensaje_worker(void* args)
             conexion->query_asignada = NULL;
             pthread_mutex_unlock(&estado->mutex_conexiones_worker);
 
+            // Despertar al planificador para que asigne queries pendientes en READY
+            pthread_mutex_lock(&cola_ready.mutex_workers);
+            sem_post(&cola_ready.semaforo_workers);
+            pthread_mutex_unlock(&cola_ready.mutex_workers);
+
             query->worker_asignado = -1;
+
+            /*
+             * En algoritmo PRIORIDADES el planificador espera en semaforo_queries.
+             * Cuando una query termina, puede haber otras en READY que ahora sí
+             * deberían poder ejecutarse en este worker libre, pero no se encola
+             * ninguna query nueva en este momento. Para evitar que el planificador
+             * quede dormido, si hay al menos una query en READY despertamos explícitamente
+             * el semáforo de queries.
+             */
+            if (strcmp(algoritmo, "PRIORIDADES") == 0)
+            {
+                pthread_mutex_lock(&cola_ready.lock);
+                int hay_ready = (cola_ready.head != NULL);
+                pthread_mutex_unlock(&cola_ready.lock);
+
+                if (hay_ready)
+                {
+                    sem_post(&cola_ready.semaforo_queries);
+                }
+            }
         }
     }
 
