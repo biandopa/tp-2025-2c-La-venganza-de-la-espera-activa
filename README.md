@@ -1,4 +1,6 @@
-# tp-scaffold
+# TP Sistemas Operativos - UTN FRBA
+
+## La Venganza De La Espera Activa
 
 Esta es una plantilla de proyecto diseñada para generar un TP de Sistemas
 Operativos de la UTN FRBA.
